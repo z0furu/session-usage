@@ -54,3 +54,19 @@ export function widthsOf(band: Band): { id: string; color: string; percent: numb
   const mark = Math.max(used, Math.min(room, ((band.threshold ?? 0) / band.max) * 100))
   return [...parts, { id: 'free', color: 'inactive', percent: mark - used }, { id: 'threshold', color: 'error', percent: MARK_PERCENT }, { id: 'buffer', color: 'error', percent: room - mark }]
 }
+
+/** 把寬度換成整數格數，總和固定為 `total`；自動壓縮的記號固定一格。 */
+export function cellsOf(band: Band, total: number): { id: string; color: string; cells: number }[] {
+  const widths = widthsOf(band)
+  const marks = widths.filter(w => w.id === 'threshold').length
+  const rest = widths.filter(w => w.id !== 'threshold')
+  const sum = rest.reduce((n, w) => n + w.percent, 0) || 1
+  const exact = rest.map(w => ({ ...w, exact: (w.percent / sum) * (total - marks) }))
+  const cells = new Map(exact.map(w => [w.id, Math.floor(w.exact)]))
+  let left = total - marks - [...cells.values()].reduce((n, c) => n + c, 0)
+  for (const w of [...exact].sort((a, b) => (b.exact % 1) - (a.exact % 1))) {
+    if (left-- <= 0) break
+    cells.set(w.id, (cells.get(w.id) ?? 0) + 1)
+  }
+  return widths.map(w => ({ id: w.id, color: w.color, cells: w.id === 'threshold' ? 1 : (cells.get(w.id) ?? 0) }))
+}

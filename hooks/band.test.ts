@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { bandOf, formatTokens, isNear, lineOf, widthsOf } from './band'
+import { bandOf, cellsOf, formatTokens, isNear, lineOf, widthsOf } from './band'
 
 const category = (id: string, tokens: number, kind = 'used') => ({ id, name: id, tokens, color: 'permission', isDeferred: false, kind })
 const usage = (over: Record<string, unknown> = {}) =>
@@ -67,4 +67,13 @@ test('長條總寬固定為 100%，分類估計值超過用量時也一樣', () 
 })
 test('數字縮寫', () => {
   expect([0, 999, 1000, 309_600, 1_000_000, 12_430_000].map(formatTokens)).toEqual(['0', '999', '1.0k', '309.6k', '1m', '12.4m'])
+})
+test('換成整數格數時總和不變，自動壓縮的記號至少一格', () => {
+  const band = bandOf('s', usage(), null, 1)!
+  for (const total of [20, 60, 100]) {
+    const cells = cellsOf(band, total)
+    expect(cells.reduce((n, x) => n + x.cells, 0)).toBe(total)
+    expect(cells.every(x => Number.isInteger(x.cells) && x.cells >= 0)).toBe(true)
+    expect(cells.find(x => x.id === 'threshold')!.cells).toBe(1)
+  }
 })
