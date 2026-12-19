@@ -44,3 +44,7 @@ export async function writeAgent(config, project, sid, agentId, rows, meta) {
   if (meta) await put(`${base}.meta.json`, JSON.stringify(meta))
   return put(`${base}.jsonl`, lines(rows))
 }
+
+/** 第 n 個測試用 session ID。 */
+export const sid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+export const derived = (sessionId, ...sessions) => ({ type: 'derived-from', v: 1, sessionId, sessions })

@@ -1,0 +1,232 @@
+import { readdir, readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+
+import { findSession } from './discover.mjs'
+import { Ledger, sumTotals } from './ledger.mjs'
+import { eachOf } from './pool.mjs'
+import { promptOf } from './pricing.mjs'
+import { Tail } from './tail.mjs'
+
+const RUNNING_MS = 10 * 60_000
+const TITLE_LENGTH = 80
+
+/** 一個代理的紀錄檔和累計。讀取失敗時保留上次的數字。 */
+class AgentReader {
+  ledger = new Ledger()
+  meta = {}
+  /** 這個代理呼叫過的工具 ID，用來判斷子代理是誰派出的。 */
+  toolUseIds = new Set()
+  titles = {}
+  cwd = null
+  hasRead = false
+  isStale = false
+
+  constructor(id, kind, path) {
+    this.id = id
+    this.kind = kind
+    this.tail = new Tail(path)
+  }
+
+  /** 檔案搬到別處時換新路徑。請求以 ID 去除重複，所以重讀不會重複計算，也不會歸零。 */
+  moveTo(path) {
+    if (path !== this.tail.path) this.tail = new Tail(path)
+  }
+
+  async poll() {
+    const result = await this.tail.poll()
+    this.isStale = result.status === 'stale'
+    if (result.status !== 'ok') return result
+    if (result.wasReset) this.#forget()
+    this.hasRead = true
+    this.ledger.add(result.rows)
+    for (const row of result.rows) this.#note(row)
+    return result
+  }
+
+  #forget() {
+    this.ledger.reset()
+    this.toolUseIds.clear()
+    this.titles = {}
+  }
+
+  #note(row) {
+    if (typeof row.cwd === 'string') this.cwd = row.cwd
+    if (row.type === 'custom-title') this.titles.custom = row.customTitle
+    else if (row.type === 'ai-title') this.titles.ai = row.aiTitle
+    else if (row.type === 'user') this.titles.first ??= promptText(row)
+    else if (row.type === 'assistant' && Array.isArray(row.message?.content)) {
+      for (const block of row.message.content) if (block?.type === 'tool_use') this.toolUseIds.add(block.id)
+    }
+  }
+
+  async readMeta() {
+    if (this.meta.finished === true) return
+    try {
+      this.meta = JSON.parse(await readFile(this.tail.path.replace(/\.jsonl$/, '.meta.json'), 'utf8')) ?? {}
+    } catch {
+      // 還沒寫入或暫時讀不到：沿用上次的內容。
+    }
+  }
+
+  get title() {
+    return this.titles.custom || this.titles.ai || this.titles.first || null
+  }
+
+  get status() {
+    if (this.meta.finished === true) return 'done'
+    return Date.now() - this.tail.mtimeMs < RUNNING_MS ? 'running' : 'unknown'
+  }
+
+  report(parentId) {
+    const requests = [...this.ledger.requests.values()].filter(r => !r.isAdvisor)
+    const last = requests.at(-1)
+    const compaction = this.ledger.compactions.at(-1)
+    return {
+      id: this.id,
+      kind: this.kind,
+      parentId,
+      name: this.meta.agentType ?? null,
+      description: this.kind === 'subagent' ? (this.meta.description ?? null) : this.title,
+      model: last?.model ?? this.meta.model ?? null,
+      effort: last?.effort ?? this.meta.effort ?? null,
+      status: this.status,
+      isStale: this.isStale,
+      totals: this.hasRead ? this.ledger.totals() : null,
+      sinceCompact: this.hasRead && compaction ? this.ledger.totals(compaction.ts) : null,
+      context: last ? promptOf(last.tokens) : null,
+    }
+  }
+}
+
+/** 使用者親自輸入的第一句話；指令、系統補充和工具結果都不算。 */
+function promptText(row) {
+  if (row.isMeta || row.isCompactSummary) return undefined
+  const content = row.message?.content
+  const text = typeof content === 'string' ? content : Array.isArray(content) ? content.find(b => b?.type === 'text')?.text : null
+  const line = typeof text === 'string' ? text.trim().replace(/\s+/g, ' ') : ''
+  return !line || line.startsWith('<') ? undefined : line.slice(0, TITLE_LENGTH)
+}
+
+/** 一段紀錄：一個 session 的主代理、它的子代理和子程序。 */
+class Segment {
+  subagents = new Map()
+  subprocesses = new Map()
+
+  constructor(configDir, sid, kind) {
+    this.configDir = configDir
+    this.sid = sid
+    this.main = new AgentReader(sid, kind, '')
+    this.isFound = false
+  }
+
+  async refresh(links, seen) {
+    await this.#readMain()
+    await this.#readSubagents()
+    for (const sid of links.subprocessesOf(this.sid)) {
+      if (seen.has(sid) && !this.subprocesses.has(sid)) continue
+      seen.add(sid)
+      if (!this.subprocesses.has(sid)) this.subprocesses.set(sid, new Segment(this.configDir, sid, 'subprocess'))
+      await this.subprocesses.get(sid).refresh(links, seen)
+    }
+  }
+
+  async #readMain() {
+    if (this.isFound && (await this.main.poll()).status === 'ok') return
+    const path = await findSession(this.configDir, this.sid)
+    if (!path || (this.isFound && path === this.main.tail.path)) return
+    this.isFound = true
+    this.main.moveTo(path)
+    await this.main.poll()
+  }
+
+  async #readSubagents() {
+    if (this.isFound) {
+      const dir = join(dirname(this.main.tail.path), this.sid, 'subagents')
+      const names = await readdir(dir, { recursive: true }).catch(() => [])
+      for (const name of names.sort()) {
+        const id = /^(.*\/)?agent-([^/]+)\.jsonl$/.exec(name)
+        if (!id) continue
+        const key = (id[1] ?? '') + id[2]
+        const known = this.subagents.get(key)
+        if (known) known.moveTo(join(dir, name))
+        else this.subagents.set(key, new AgentReader(key, 'subagent', join(dir, name)))
+      }
+    }
+    await eachOf([...this.subagents.values()], async agent => {
+      await agent.readMeta()
+      // 檔案列出後又消失也算讀取失敗，不能當成沒有這個代理。
+      if ((await agent.poll()).status === 'missing') agent.isStale = true
+    })
+  }
+
+  get isMissing() {
+    return !this.main.hasRead && !this.main.isStale && this.subagents.size === 0
+  }
+
+  /** 這一段所有的代理，每個都帶有派出它的代理。 */
+  *agents(parentId = null) {
+    yield { reader: this.main, parentId }
+    const parentOf = new Map()
+    for (const agent of [this.main, ...this.subagents.values()]) for (const id of agent.toolUseIds) parentOf.set(id, agent.id)
+    for (const agent of this.subagents.values()) {
+      const parent = parentOf.get(agent.meta.toolUseId)
+      yield { reader: agent, parentId: parent && parent !== agent.id ? parent : this.sid }
+    }
+    for (const child of this.subprocesses.values()) yield* child.agents(this.sid)
+  }
+}
+
+/** 讀取一個 session（含 `/clear` 之前的段落），每次 `refresh()` 只處理新增的內容。 */
+export class SessionReader {
+  #segments = new Map()
+  #running = null
+
+  constructor(configDir, sid, links) {
+    this.configDir = configDir
+    this.sid = sid
+    this.links = links
+  }
+
+  refresh() {
+    return (this.#running ??= this.#refresh().finally(() => (this.#running = null)))
+  }
+
+  async #refresh() {
+    await this.links.refresh()
+    const chain = []
+    for (let sid = this.sid; sid && !chain.includes(sid); sid = this.links.previousByClear(sid)) chain.unshift(sid)
+    const seen = new Set(chain)
+    for (const sid of chain) {
+      if (!this.#segments.has(sid)) this.#segments.set(sid, new Segment(this.configDir, sid, 'main'))
+      await this.#segments.get(sid).refresh(this.links, seen)
+    }
+    return this.#report(chain.map(sid => this.#segments.get(sid)))
+  }
+
+  #report(segments) {
+    const current = segments.at(-1)
+    const present = segments.filter(s => s === current || !s.isMissing)
+    const readers = present.flatMap(s => [...s.agents()].map(a => a.reader))
+    const reportsOf = segment => [...segment.agents()].map(a => a.reader.report(a.parentId))
+    const agents = reportsOf(current)
+    const chainAgents = present.flatMap(s => (s === current ? agents : reportsOf(s)))
+    const totalOf = list => sumTotals(list.flatMap(a => a.totals ?? []))
+    const updatedAt = Math.max(0, ...readers.map(r => r.tail.mtimeMs))
+    return {
+      sessionId: this.sid,
+      title: current.main.title,
+      cwd: current.main.cwd,
+      updatedAt: updatedAt || null,
+      isEmpty: current.isMissing,
+      total: totalOf(agents),
+      officialUsd: current.main.ledger.officialUsd,
+      compactions: current.main.ledger.compactions,
+      agents,
+      staleAgents: chainAgents.filter(a => a.isStale).map(a => a.id),
+      badLines: readers.reduce((n, r) => n + r.tail.badLines, 0),
+      segments: segments.map(s => ({ sessionId: s.sid, isMissing: s.isMissing })),
+      chainTotal: totalOf(chainAgents),
+      chainAgents,
+    }
+  }
+}
