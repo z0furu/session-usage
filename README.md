@@ -1,0 +1,84 @@
+# session-meter
+
+Claude Code 外掛，顯示目前 session 的 Context 用量，並用本機網頁列出整個 session 的累計用量：主代理、子代理和 `claude -p` 子程序都會計入，壓縮或 `/clear` 之後也不會歸零。
+
+資料只從這台電腦的 session 紀錄讀取，不會修改紀錄，也不會傳到網路上。
+
+## 功能
+
+- **對話框上方**：Context 用量、長條、距離自動壓縮還有多少。收到 Claude 第一次回覆後出現。
+- **本機網頁**：按「開啟詳情」開啟。包含累計 ↑↓、費用（估算與官方計數並列）、時間軸、每個代理的用量、工具與 skill 統計、回合紀錄和事件紀錄。
+- **指令列**：`node bin/session-meter.mjs <session ID> [--json]`，用來核對數字。
+
+## 需求
+
+- macOS
+- Claude Code 桌面版或終端機版
+- Node.js 22 以上（`brew install node`）。不需要其他套件。
+
+## 安裝
+
+把這個資料夾放到 `~/Project/session-meter`，然後執行：
+
+```bash
+claude plugin marketplace add ~/Project/session-meter
+```
+
+```bash
+claude plugin install session-meter@session-meter
+```
+
+之後開啟的 session 就會載入。
+
+如果同時啟用原版 session-lens，對話框上方會出現兩條 UI，建議只保留一個。
+
+## 更新
+
+外掛直接讀取這個資料夾，更新檔案後開新的 session 即可。下次按「開啟詳情」時，本機程式會自動換成新版。
+
+## 移除
+
+```bash
+claude plugin uninstall session-meter@session-meter
+```
+
+```bash
+claude plugin marketplace remove session-meter
+```
+
+外掛自己的資料都在 `~/.claude/session-meter/`，移除後可以刪掉這個資料夾。
+
+## 資料位置
+
+| 路徑 | 內容 |
+|---|---|
+| `~/.claude/projects/` | Claude Code 的 session 紀錄，只讀取 |
+| `~/.claude/session-meter/context/` | 各 session 最近一次的 Context 用量 |
+| `~/.claude/session-meter/server.json` | 本機程式的連接埠與權杖，只有本人能讀取 |
+| `~/.claude/session-meter/server.log` | 本機程式的錯誤訊息，每次啟動時清空 |
+
+有設定 `CLAUDE_CONFIG_DIR` 時，以它取代 `~/.claude`。
+
+本機程式只接受這台電腦的連線，沒有權杖就讀不到資料。30 分鐘沒有人使用會自動結束。
+
+## 數字怎麼算
+
+- 同一個請求在紀錄裡會重複出現，以 `message.id` 去除重複。
+- ↑ = 輸入 + 快取讀取 + 快取寫入；↓ = 輸出。
+- 檔案讀取失敗時保留上次的數字並標示「未更新」；從未讀到的顯示「—」，不會顯示 0。
+- 標示「≈」的是由字元數推算的估計值。
+- 費用依 [官方價格](https://platform.claude.com/docs/en/about-claude/pricing) 估算。價格調整或有新模型時，修改 `core/prices.json`；沒有價格的模型會標示「未計價」。
+
+## 開發
+
+```bash
+npm test
+```
+
+```bash
+node scripts/audit.mjs
+```
+
+`audit.mjs` 用另一份獨立的 Python 程式，核對這台電腦所有已結束的 session，只印出統計數字。
+
+設計文件在 [docs/superpowers/specs](docs/superpowers/specs/2026-12-19-session-meter-design.md)，尚未製作的項目在 [TODO.md](TODO.md)。
