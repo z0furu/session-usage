@@ -194,8 +194,8 @@ function parseCursor(text) {
 }
 
 /**
- * 一組代理的活動。每次查詢時由各代理的 `AgentLog` 和 `Ledger` 組成。
- * `agents`：`{ id, kind, parentId, toolUseId, log, ledger }[]`
+ * 一組代理的活動。每次查詢時由各代理的 `AgentLog` 和請求組成。
+ * `agents`：`{ id, kind, parentId, toolUseId, log, requests }[]`
  */
 export class Activity {
   constructor(agents) {
@@ -220,8 +220,8 @@ export class Activity {
 
   turns() {
     const turns = [null, ...this.starts].map((e, n) => ({ n, ts: e?.ts ?? null, text: e?.detail ?? null, requests: 0, tools: 0, up: 0, down: 0 }))
-    for (const { log, ledger } of this.agents) {
-      for (const r of ledger.requests.values()) {
+    for (const { log, requests } of this.agents) {
+      for (const r of requests.values()) {
         const turn = turns[this.#turnAt(r.ts)]
         if (!r.isAdvisor) turn.requests++
         turn.up += promptOf(r.tokens)
@@ -272,7 +272,7 @@ export class Activity {
   }
 
   timeline(bins) {
-    const requests = this.agents.flatMap(a => [...a.ledger.requests.values()].filter(r => !r.isAdvisor && r.ts))
+    const requests = this.agents.flatMap(a => [...a.requests.values()].filter(r => !r.isAdvisor && r.ts))
     const calls = this.agents.flatMap(a => [...a.log.calls.values()].filter(c => c.ts))
     const times = [...requests, ...calls].map(x => Date.parse(x.ts)).filter(Number.isFinite)
     if (times.length === 0) return null
@@ -289,7 +289,7 @@ export class Activity {
     for (const c of calls) list[binOf(c.ts)].tools++
     const mark = (kind, agentId, ts, name) => ({ kind, agentId, ts, name, bin: binOf(ts) })
     const marks = this.agents.flatMap(a => {
-      const first = a.kind === 'main' ? null : (a.ledger.requests.values().next().value?.ts ?? null)
+      const first = a.kind === 'main' ? null : (a.requests.values().next().value?.ts ?? null)
       return [...a.log.events.filter(e => e.kind === 'compact').map(e => mark('compact', a.id, e.ts, e.name)), ...(first ? [mark('agent', a.id, first, null)] : [])]
     })
     marks.push(...this.shells().map(s => mark('shell', s.agentId, s.ts, s.command)))
@@ -323,7 +323,7 @@ export class Activity {
     const timesOf = (list, kind) => list.map(ts => ({ at: Date.parse(ts), kind })).filter(x => Number.isFinite(x.at))
     const all = [
       ...timesOf(main.flatMap(a => a.log.humanAt), 'human'),
-      ...timesOf(this.agents.flatMap(a => [...a.ledger.requests.values()].map(r => r.ts)), 'request'),
+      ...timesOf(this.agents.flatMap(a => [...a.requests.values()].map(r => r.ts)), 'request'),
     ].sort((a, b) => a.at - b.at)
     const spans = []
     let from = null

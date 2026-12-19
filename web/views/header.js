@@ -1,18 +1,19 @@
 import { h } from '../dom.js'
 import { time } from '../format.js'
 
-const agentName = (agents, id) => {
-  const a = agents.find(x => x.id === id)
-  return a?.description ?? a?.name ?? id.slice(0, 8)
-}
+const namesOf = agents => agents.map(a => a.description ?? a.name ?? a.id.slice(0, 8)).join('、')
 
 export function render(root, state) {
   const { report } = state.data
   const pick = (isChain, label) => h('button', { type: 'button', 'aria-pressed': String(state.isChain === isChain), onclick: () => state.setChain(isChain) }, label)
   const missing = report.segments.filter(s => s.isMissing).length
+  const stale = report.chainAgents.filter(a => a.isStale && a.totals)
+  const unread = report.chainAgents.filter(a => !a.totals)
   const notices = [
     state.lostAt && `連線中斷，顯示的是 ${time(state.lostAt)} 的資料。請回到 Claude Code 再按一次「開啟詳情」。`,
-    report.staleAgents.length > 0 && `${report.staleAgents.length} 個代理的紀錄讀取失敗，顯示的是上次的數字：${report.staleAgents.map(id => agentName(report.chainAgents, id)).join('、')}`,
+    stale.length > 0 && `${stale.length} 個代理的紀錄讀取失敗，顯示的是上次的數字：${namesOf(stale)}`,
+    unread.length > 0 && `${unread.length} 個代理的紀錄從未讀到，合計不包含：${namesOf(unread)}`,
+    report.isPartial && '有子代理資料夾讀不到，合計可能偏低。',
     missing > 0 && state.isChain && `較早的紀錄已不存在（${missing} 段），合計不包含這些段落。`,
     report.badLines > 0 && `紀錄中有 ${report.badLines} 行無法解讀，已略過。`,
   ].filter(Boolean)

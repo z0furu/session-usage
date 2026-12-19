@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { text } from 'node:stream/consumers'
 
 import { Links } from '../core/discover.mjs'
+import { emptyTotals } from '../core/ledger.mjs'
 import { SessionReader } from '../core/session.mjs'
 import { configDirOf } from '../server/launch.mjs'
 
@@ -14,22 +15,28 @@ const QUIET_MS = 10 * 60_000
 const root = join(configDirOf(), 'projects')
 
 // 這裡用最直接的方式重新找一次檔案，不使用 core/discover.mjs 的結果。
+// 子代理不一定在主紀錄旁邊，所以每個專案資料夾都找。
 const own = new Map()
+const inside = new Map()
 const parentOf = new Map()
 for (const project of await readdir(root)) {
   for (const name of await readdir(join(root, project)).catch(() => [])) {
-    if (!name.endsWith('.jsonl')) continue
+    if (!name.endsWith('.jsonl')) {
+      const dir = join(root, project, name, 'subagents')
+      const names = await readdir(dir, { recursive: true }).catch(() => [])
+      inside.set(name, [...(inside.get(name) ?? []), ...names.filter(n => /(^|\/)agent-[^/]+\.jsonl$/.test(n)).map(n => join(dir, n))])
+      continue
+    }
     const sid = name.slice(0, -6)
     const main = join(root, project, name)
-    const inside = await readdir(join(root, project, sid, 'subagents'), { recursive: true }).catch(() => [])
-    own.set(sid, [main, ...inside.filter(n => /(^|\/)agent-[^/]+\.jsonl$/.test(n)).map(n => join(root, project, sid, 'subagents', n))])
+    own.set(sid, [...(own.get(sid) ?? []), main])
     for (const line of (await readFile(main, 'utf8')).split('\n')) {
       if (!line.startsWith('{"type":"derived-from"')) continue
-      for (const link of JSON.parse(line).sessions) if (link.via === 'subprocess' && link.id !== sid) parentOf.set(sid, link.id)
+      for (const link of JSON.parse(line).sessions) if (link.via === 'subprocess' && link.id !== sid && (link.started ?? sid) === sid) parentOf.set(sid, link.id)
     }
   }
 }
-const filesOf = sid => [...own.get(sid), ...[...parentOf].filter(([, parent]) => parent === sid).flatMap(([child]) => filesOf(child))]
+const filesOf = sid => [...(own.get(sid) ?? []), ...(inside.get(sid) ?? []), ...[...parentOf].filter(([, parent]) => parent === sid).flatMap(([child]) => filesOf(child))]
 
 const sizeOf = async path => {
   const { size, mtimeMs } = await stat(path)
@@ -56,7 +63,8 @@ const links = new Links(configDirOf())
 const actual = {}
 const ratios = { 沒有子代理: [], 有子代理: [] }
 for (const sid of Object.keys(sessions)) {
-  const { total, officialUsd, agents, staleAgents, segments } = await new SessionReader(configDirOf(), sid, links).refresh()
+  const { total: read, officialUsd, agents, staleAgents, segments } = await new SessionReader(configDirOf(), sid, links).refresh()
+  const total = read ?? emptyTotals()
   const { input, cacheRead, cacheWrite5m, cacheWrite1h, output } = total.tokens
   actual[sid] = [total.requests, input, cacheRead, cacheWrite5m, cacheWrite1h, output]
   if (staleAgents.length > 0) console.log(`${sid.slice(0, 8)}：${staleAgents.length} 個代理讀取失敗`)
@@ -66,7 +74,7 @@ for (const sid of Object.keys(sessions)) {
   if (officialUsd > 0.01 && segments.length === 1 && !hasSubprocess) ratios[agents.length > 1 ? '有子代理' : '沒有子代理'].push(total.usd / officialUsd)
 }
 
-const expected = JSON.parse(await expectedText)
+const { sessions: expected, duplicates } = JSON.parse(await expectedText)
 let wrong = 0
 let changed = 0
 let requests = 0
@@ -81,6 +89,7 @@ for (const [sid, paths] of Object.entries(sessions)) {
   console.log(`不一致 ${sid.slice(0, 8)}：核對程式 ${expected[sid]}　核心 ${actual[sid]}`)
 }
 console.log(`核對 ${Object.keys(sessions).length - changed} 個 session、${requests} 個請求，不一致 ${wrong} 個（略過執行中 ${active} 個、核對期間有變動 ${changed} 個）`)
+console.log(`跨檔案重複的請求 ${duplicates} 個，已合併`)
 
 const LIMITS = { 沒有子代理: [0.98, 1.02], 有子代理: [0.95, 1.02] }
 for (const [name, list] of Object.entries(ratios)) {

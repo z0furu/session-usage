@@ -6,6 +6,7 @@ import { bandOf, cellsOf, isNear, lineOf } from './band'
 const band = atom({ plugin: 'session-meter', key: 'band' } as const, null)
 
 const NODE_MISSING = '找不到 Node.js 22 以上。請執行 brew install node，再按一次。'
+const COMPACT_SETTLE_MS = 1_000
 const NODE_PLACES = ['node', '/opt/homebrew/bin/node', '/usr/local/bin/node']
 
 async function stdoutOf($: EngineInterface, argv: string[]): Promise<string | undefined> {
@@ -99,6 +100,13 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) await refresh($)
     return next(e)
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+    // 這個事件結束後對話才會換成壓縮後的內容，所以稍後再量。
+    if (e.agentId === undefined && !result.skip) $.clock.after(COMPACT_SETTLE_MS, () => void refresh($))
+    return result
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

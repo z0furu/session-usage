@@ -19,22 +19,13 @@ function tokensOf(usage) {
   }
 }
 
-/** 一個代理的累計。只會增加；只有紀錄檔被換掉時才由外部呼叫 `reset()`。 */
+/** 一個代理的累計。只會增加：送出過的請求就算從紀錄檔消失，用量也已經發生。 */
 export class Ledger {
-  constructor() {
-    this.reset()
-  }
-
-  reset() {
-    /** @type {Map<string, object>} 以 `message.id` 去除重複。 */
-    this.requests = new Map()
-    this.compactions = []
-    this.#compactionIds = new Set()
-    this.#official = new Map()
-  }
-
-  #compactionIds
-  #official
+  /** @type {Map<string, object>} 以 `message.id` 去除重複。 */
+  requests = new Map()
+  compactions = []
+  #compactionIds = new Set()
+  #official = new Map()
 
   get officialUsd() {
     return this.#official.size > 0 ? [...this.#official.values()].reduce((a, b) => a + b, 0) : null
@@ -76,30 +67,34 @@ export class Ledger {
     this.compactions.push({ ts: row.timestamp, trigger: trigger ?? null, pre: count(preTokens), post: count(postTokens) })
   }
 
-  /** 全部的累計；指定 `since` 時，只算那個時間之後的請求。 */
-  totals(since = '') {
-    const all = emptyTotals()
-    for (const request of this.requests.values()) {
-      if (since && request.ts <= since) continue
-      const n = request.isAdvisor ? 0 : 1
-      const cost = costOf(request)
-      const usd = cost && Object.values(cost).reduce((a, b) => a + b, 0)
-      const model = (all.byModel[request.model] ??= { requests: 0, tokens: noTokens(), usd: null })
-      all.requests += n
-      all.up += promptOf(request.tokens)
-      all.down += request.tokens.output
-      all.webSearches += request.webSearches
-      addTo(all.tokens, request.tokens)
-      model.requests += n
-      addTo(model.tokens, request.tokens)
-      if (cost) {
-        all.usd += usd
-        addTo(all.usdByKind, cost)
-        model.usd = (model.usd ?? 0) + usd
-      } else all.unpriced[request.model] = (all.unpriced[request.model] ?? 0) + 1
-    }
-    return all
+  totals(since) {
+    return totalsOf(this.requests, since)
   }
+}
+
+/** 一組請求的累計；指定 `since` 時，只算那個時間之後的請求。 */
+export function totalsOf(requests, since = '') {
+  const all = emptyTotals()
+  for (const request of requests.values()) {
+    if (since && request.ts <= since) continue
+    const n = request.isAdvisor ? 0 : 1
+    const cost = costOf(request)
+    const usd = cost && Object.values(cost).reduce((a, b) => a + b, 0)
+    const model = (all.byModel[request.model] ??= { requests: 0, tokens: noTokens(), usd: null })
+    all.requests += n
+    all.up += promptOf(request.tokens)
+    all.down += request.tokens.output
+    all.webSearches += request.webSearches
+    addTo(all.tokens, request.tokens)
+    model.requests += n
+    addTo(model.tokens, request.tokens)
+    if (cost) {
+      all.usd += usd
+      addTo(all.usdByKind, cost)
+      model.usd = (model.usd ?? 0) + usd
+    } else all.unpriced[request.model] = (all.unpriced[request.model] ?? 0) + 1
+  }
+  return all
 }
 
 export const emptyTotals = () => ({ requests: 0, up: 0, down: 0, tokens: noTokens(), usd: 0, usdByKind: noCost(), unpriced: {}, webSearches: 0, byModel: {} })

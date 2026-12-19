@@ -2,6 +2,8 @@ import { open } from 'node:fs/promises'
 
 const BLOCK = 4 * 1024 * 1024
 const NEWLINE = 0x0a
+/** 記住已讀內容最後這麼多位元組，用來發現檔案被就地改寫。 */
+const MARK_BYTES = 256
 
 /** 逐步讀取一個 JSONL 檔，每次只回傳新增的完整行。 */
 export class Tail {
@@ -11,6 +13,7 @@ export class Tail {
   /** 已處理完的位置，一定在某一行的開頭。 */
   #offset = 0
   #inode = null
+  #mark = Buffer.alloc(0)
 
   constructor(path) {
     this.path = path
@@ -21,14 +24,16 @@ export class Tail {
     try {
       file = await open(this.path, 'r')
       const { ino, size, mtimeMs } = await file.stat()
-      const wasReset = this.#inode !== null && (ino !== this.#inode || size < this.#offset)
+      const wasReset = this.#inode !== null && (ino !== this.#inode || size < this.#offset || !(await this.#isSameContent(file)))
       const { rows, badLines, offset } = await readLines(file, wasReset ? 0 : this.#offset, size)
+      const mark = await readExact(file, Math.max(0, offset - MARK_BYTES), offset)
       // 全部讀完才更新狀態：中途失敗時，下次會從同一個位置重來，不會漏掉或重複。
       this.badLines = (wasReset ? 0 : this.badLines) + badLines
       this.size = size
       this.mtimeMs = mtimeMs
       this.#offset = offset
       this.#inode = ino
+      this.#mark = mark
       return { rows, wasReset, status: 'ok' }
     } catch (error) {
       const status = error.code === 'ENOENT' && this.#inode === null ? 'missing' : 'stale'
@@ -37,6 +42,16 @@ export class Tail {
       await file?.close().catch(() => undefined)
     }
   }
+
+  async #isSameContent(file) {
+    return this.#mark.equals(await readExact(file, this.#offset - this.#mark.length, this.#offset))
+  }
+}
+
+async function readExact(file, from, to) {
+  const bytes = Buffer.alloc(to - from)
+  if (bytes.length > 0) await file.read(bytes, 0, bytes.length, from)
+  return bytes
 }
 
 async function readLines(file, start, end) {

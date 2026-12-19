@@ -65,7 +65,7 @@ claude plugin marketplace remove session-meter
 
 - 同一個請求在紀錄裡會重複出現，以 `message.id` 去除重複。
 - ↑ = 輸入 + 快取讀取 + 快取寫入；↓ = 輸出。
-- 檔案讀取失敗時保留上次的數字並標示「未更新」；從未讀到的顯示「—」，不會顯示 0。
+- 檔案讀取失敗時保留上次的數字並標示「未更新」；從未讀到的顯示「—」，不會顯示 0。子代理資料夾讀不到時，會提示合計可能偏低。
 - 標示「≈」的是由字元數推算的估計值。
 - 費用依 [官方價格](https://platform.claude.com/docs/en/about-claude/pricing) 估算。價格調整或有新模型時，修改 `core/prices.json`；沒有價格的模型會標示「未計價」。
 

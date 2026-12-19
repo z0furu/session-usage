@@ -26,8 +26,7 @@ const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
 
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
 function world(on: On, over: { run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any } = {}) {
-  const seen = { runs: [] as string[][], toasts: [] as string[], writes: [] as { path: string; data: string }[] }
-  mock.clock(on, { now: 5 })
+  const seen = { runs: [] as string[][], toasts: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
   mock.env(on, { HOME: '/home/me' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -205,4 +204,19 @@ test('讀不到對話內容時照常顯示', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
   await ui.unmount()
+})
+
+test('壓縮完成後更新 Context，子代理的壓縮不影響', async ($, on) => {
+  let tokens = 82_300
+  const seen = world(on, { usage: () => ({ value: { ...USAGE, context: { ...USAGE.context, breakdown: { ...USAGE.context.breakdown, totalTokens: tokens } } } }) })
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  await start($)
+  tokens = 18_300
+  const last = () => JSON.parse(seen.writes.at(-1)!.data).tokens
+  await $.session.compact({ trigger: 'manual', messages: [said('user')], agentId: 'a1' } as any)
+  await seen.clock.advance(1_000)
+  expect(last()).toBe(82_300)
+  await $.session.compact({ trigger: 'manual', messages: [said('user')] } as any)
+  await seen.clock.advance(1_000)
+  expect(last()).toBe(18_300)
 })

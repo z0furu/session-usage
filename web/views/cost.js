@@ -18,6 +18,7 @@ export function render(root, state) {
   const total = state.isChain ? report.chainTotal : report.total
   const agents = state.isChain ? report.chainAgents : report.agents
   const official = state.isChain ? report.chainOfficialUsd : report.officialUsd
+  if (!total) return root.replaceChildren(card('費用', h('p', { class: 'muted' }, '估算 —　紀錄從未讀到。')))
   const most = Math.max(...Object.values(total.usdByKind), 1e-9)
   const unpriced = Object.entries(total.unpriced)
   const amountOf = kind => (kind === 'webSearch' ? `${count(total.webSearches)} 次` : tokens(total.tokens[kind]))

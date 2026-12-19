@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { beforeEach, test } from 'node:test'
+
+import { emptyTotals } from '../core/ledger.mjs'
+import * as agents from '../web/views/agents.js'
+import * as cost from '../web/views/cost.js'
+import * as header from '../web/views/header.js'
+import * as overview from '../web/views/overview.js'
+import { installDom } from './dom.mjs'
+
+let root
+beforeEach(() => (root = installDom()))
+
+const agent = (id, totals, more) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', name: null, description: id, model: null, effort: null, status: 'unknown', isStale: totals === null, totals, sinceCompact: null, context: null, ...more })
+function stateOf(list, more) {
+  const total = list.some(a => a.totals) ? { ...emptyTotals(), requests: 7 } : null
+  const report = { title: 't', cwd: '/', updatedAt: null, isEmpty: false, total, chainTotal: total, officialUsd: null, chainOfficialUsd: null, compactions: [], chainCompactions: [], agents: list, chainAgents: list, staleAgents: list.filter(a => a.isStale).map(a => a.id), isPartial: false, badLines: 0, segments: [{ sessionId: 'm', isMissing: false }] }
+  const activity = { turns: [], away: { longestMs: null, medianMs: null, count: 0 }, counts: {}, handoffs: {} }
+  return { data: { rev: '1', report: { ...report, ...more }, band: null }, activity, isChain: false, open: new Set(), lostAt: null }
+}
+const textOf = (view, state) => {
+  view.render(root, state)
+  return root.textContent
+}
+
+test('從未讀到紀錄時，總覽、費用和代理都顯示「—」，不出現 0', () => {
+  const state = stateOf([agent('m', null)])
+  for (const view of [overview, cost, agents]) {
+    const text = textOf(view, state).replace('代理（1）', '').replace('1 個代理', '')
+    assert.match(text, /—/)
+    assert.doesNotMatch(text, /\d/)
+  }
+  assert.match(textOf(header, state), /從未讀到/)
+  assert.doesNotMatch(root.textContent, /上次的數字/)
+})
+
+test('讀取失敗分成「上次的數字」和「從未讀到」，資料夾讀不到也要說明', () => {
+  const state = stateOf([agent('m', emptyTotals()), agent('舊的', emptyTotals(), { isStale: true }), agent('沒讀到', null)], { isPartial: true })
+  const text = textOf(header, state)
+  assert.match(text, /1 個代理的紀錄讀取失敗，顯示的是上次的數字：舊的/)
+  assert.match(text, /1 個代理的紀錄從未讀到，合計不包含：沒讀到/)
+  assert.match(text, /有子代理資料夾讀不到，合計可能偏低/)
+})
+
+let copies = 0
+async function eventsView(respond) {
+  const events = await import(`../web/views/events.js?${++copies}`)
+  const calls = []
+  const state = { ...stateOf([agent('m', emptyTotals())]), get: path => (calls.push(path), respond(path)) }
+  const draw = async () => {
+    events.render(root, state)
+    await new Promise(setImmediate)
+  }
+  return { state, calls, draw }
+}
+const event = name => ({ key: name, ts: '2026-12-19T00:00:00.000Z', agentId: 'm', turn: 1, kind: 'tool', name, detail: '', up: null, down: null, isError: false })
+const pageOf = (...names) => ({ items: names.map(event), nextBefore: null, total: names.length })
+
+test('從「讀過的檔案」切回「動作」後，篩選器還在', async () => {
+  const { draw } = await eventsView(async path => (path.startsWith('/files') ? { files: [] } : pageOf('Bash')))
+  await draw()
+  for (const [mode, hasFilter] of [['files', false], ['events', true]]) {
+    root.byKey(`mode-${mode}`).click()
+    await new Promise(setImmediate)
+    assert.equal(root.byKey(`mode-${mode}`).attributes['aria-pressed'], 'true')
+    assert.equal(root.byKey('filter-agent') !== null, hasFilter)
+    assert.equal(document.activeElement, root.byKey(`mode-${mode}`))
+  }
+})
+
+test('正在操作篩選器時，自動更新不重畫選單', async () => {
+  const { draw, state } = await eventsView(async () => pageOf('Bash'))
+  await draw()
+  const select = root.byKey('filter-kind')
+  select.focus()
+  state.data = { ...state.data, rev: '2' }
+  await draw()
+  assert.equal(root.byKey('filter-kind'), select)
+})
+
+test('切換範圍時載入失敗，不留下舊範圍的事件，下次更新會重試', async () => {
+  let isBroken = false
+  const { draw, state, calls } = await eventsView(async path => {
+    if (isBroken) throw new Error('500')
+    return pageOf(path.includes('chain=1') ? 'OLD' : 'NEW')
+  })
+  state.isChain = true
+  await draw()
+  assert.match(root.textContent, /OLD/)
+  isBroken = true
+  state.isChain = false
+  await draw()
+  assert.doesNotMatch(root.textContent, /OLD/)
+  assert.match(root.textContent, /讀取中/)
+  assert.equal(state.isBehind, true)
+  isBroken = false
+  await draw()
+  assert.match(root.textContent, /NEW/)
+  const n = calls.length
+  await draw()
+  assert.equal(calls.length, n)
+})

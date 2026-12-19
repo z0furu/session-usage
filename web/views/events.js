@@ -15,8 +15,10 @@ export function mergePage(known, page) {
 }
 
 /** 目前的篩選條件和已載入的內容。不放進共用的 state，其他區塊用不到。 */
-const view = { mode: 'events', agent: '', kind: '', page: null, files: null, seenRev: null, isLoading: false, request: 0 }
+const view = { mode: 'events', agent: '', kind: '', page: null, files: null, seenRev: null, seenChain: null, isLoading: false, request: 0 }
 let parts = null
+/** 目前控制列的內容。沒有改變就不重畫，以免打開中的選單被關掉。 */
+let drawnControls = null
 
 const queryOf = (state, more) => new URLSearchParams({ chain: state.isChain ? '1' : '0', ...(view.agent && { agent: view.agent }), ...(view.kind && { kind: view.kind }), ...more })
 
@@ -35,7 +37,11 @@ async function load(state, isMore) {
     }
     if (request === view.request) draw(state)
   } catch {
-    // 連線中斷由上方的提示說明；這裡保留已載入的內容。
+    // 連線中斷由上方的提示說明；這裡保留已載入的內容，下次更新時再試。
+    if (request === view.request) {
+      view.seenRev = null
+      state.isBehind = true
+    }
   } finally {
     if (request === view.request) view.isLoading = false
   }
@@ -44,6 +50,7 @@ async function load(state, isMore) {
 function restart(state, change) {
   Object.assign(view, change, { page: null, files: null })
   parts.list.scrollTop = 0
+  draw(state)
   load(state, false)
 }
 
@@ -65,14 +72,14 @@ function draw(state) {
   const names = new Map(agents.map(a => [a.id, labelOf(a)]))
   const { list, controls } = parts
   const isFiles = view.mode === 'files'
-  const select = (key, label, options) => {
-    const el = h('select', { 'aria-label': label, 'data-key': `filter-${key}`, onchange: e => restart(state, { [key]: e.target.value }) }, h('option', { value: '' }, label), options.map(([value, text]) => h('option', { value, selected: value === view[key] }, text)))
-    return el
-  }
+  const select = (key, label, options) =>
+    h('select', { 'aria-label': label, 'data-key': `filter-${key}`, onchange: e => restart(state, { [key]: e.target.value }) }, h('option', { value: '' }, label), options.map(([value, text]) => h('option', { value, selected: value === view[key] }, text)))
   const tab = (mode, label) => h('button', { type: 'button', 'data-key': `mode-${mode}`, 'aria-pressed': String(view.mode === mode), onclick: () => restart(state, { mode }) }, label)
-  // 正在操作篩選器時不重畫，以免選單被關掉。
-  if (!controls.contains(document.activeElement) || controls.childElementCount === 0 || !view.page) {
-    const key = document.activeElement?.dataset?.key
+  const wanted = JSON.stringify([view.mode, view.agent, view.kind, agents.map(a => [a.id, labelOf(a)])])
+  const isChoosing = document.activeElement?.tagName === 'SELECT' && controls.contains(document.activeElement)
+  if (wanted !== drawnControls && !isChoosing) {
+    drawnControls = wanted
+    const key = controls.contains(document.activeElement) ? document.activeElement.dataset.key : null
     controls.replaceChildren(
       h('div', { class: 'switch', role: 'group', 'aria-label': '顯示內容' }, tab('events', '動作'), tab('files', '讀過的檔案')),
       ...(isFiles ? [] : [select('agent', '所有代理', agents.map(a => [a.id, labelOf(a)])), select('kind', '所有種類', Object.entries(KINDS))]),
@@ -121,10 +128,10 @@ export function render(root, state) {
     root.replaceChildren(card('事件紀錄', parts.controls, list))
     draw(state)
   }
-  const rev = `${state.data.rev} ${state.isChain}`
-  if (view.seenRev === rev) return
-  const isOtherRange = view.seenRev !== null && view.seenRev.split(' ')[1] !== String(state.isChain)
-  view.seenRev = rev
+  const isOtherRange = view.seenChain !== null && view.seenChain !== state.isChain
+  if (view.seenRev === state.data.rev && !isOtherRange) return
+  view.seenRev = state.data.rev
+  view.seenChain = state.isChain
   if (isOtherRange) restart(state, { agent: '' })
   else load(state, false)
 }

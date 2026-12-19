@@ -81,9 +81,3 @@ test('費用依種類相加等於總費用', () => {
   assert.ok(Math.abs(Object.values(t.usdByKind).reduce((a, b) => a + b, 0) - t.usd) < 1e-12)
   assert.ok(Math.abs(t.usdByKind.webSearch - 0.02) < 1e-12)
 })
-
-test('重設後從零開始', () => {
-  const ledger = of([assistant({ id: 'a' }), boundary(2), { type: 'cost-state', startTime: 1, totalCostUSD: 1 }])
-  ledger.reset()
-  assert.deepEqual([ledger.totals().requests, ledger.compactions, ledger.officialUsd], [0, [], null])
-})

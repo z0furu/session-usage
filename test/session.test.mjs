@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { appendFile, chmod, mkdir, rename, rm, utimes } from 'node:fs/promises'
+import { appendFile, chmod, copyFile, link, mkdir, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
@@ -232,6 +232,117 @@ test('500 個子代理、超過 10 MB，總數正確，同時更新也不重複'
   assert.equal((await session.refresh()).total.requests, 1501)
 })
 
+test('從未讀到任何紀錄時沒有總數，不當成 0', async t => {
+  const config = await tempConfig(t)
+  await chmod(await writeSession(config, 'p', S, reqs('m', 3)), 0)
+  const r = await reader(config).refresh()
+  assert.deepEqual([r.total, r.chainTotal, r.isEmpty, r.staleAgents], [null, null, false, [S]])
+})
+
+test('projects 資料夾讀不到時標示讀取失敗，不當成還沒有紀錄', async t => {
+  const config = await tempConfig(t)
+  await writeSession(config, 'p', S, reqs('m', 3))
+  const session = reader(config)
+  await chmod(join(config, 'projects'), 0)
+  const failed = await session.refresh()
+  await chmod(join(config, 'projects'), 0o700)
+  assert.deepEqual([failed.isEmpty, failed.total, failed.staleAgents], [false, null, [S]])
+  const back = await session.refresh()
+  assert.deepEqual([back.total.requests, back.staleAgents], [3, []])
+})
+
+test('只有主紀錄被搬走時，新的讀取器仍然找得到子代理', async t => {
+  const config = await tempConfig(t)
+  const path = await writeSession(config, 'p', S, reqs('m', 3))
+  await writeAgent(config, 'p', S, 'a', reqs('a', 5))
+  await mkdir(join(config, 'projects', 'q'))
+  await rename(path, join(config, 'projects', 'q', `${S}.jsonl`))
+  await writeAgent(config, 'q', S, 'b', reqs('b', 1))
+  const session = reader(config)
+  for (let i = 0; i < 2; i++) assert.equal((await session.refresh()).total.requests, 9)
+})
+
+test('同一個子代理在兩個專案資料夾都有時只算一次', async t => {
+  const config = await tempConfig(t)
+  await writeSession(config, 'q', S, reqs('m', 1))
+  const old = await writeAgent(config, 'p', S, 'a', reqs('a', 2))
+  const past = new Date(Date.now() - 60_000)
+  await utimes(old, past, past)
+  await writeAgent(config, 'q', S, 'a', reqs('a', 4))
+  const r = await reader(config).refresh()
+  assert.deepEqual([r.total.requests, r.agents.length], [5, 2])
+})
+
+test('子代理資料夾讀取失敗時要標示不完整，其他資料夾照常計算', async t => {
+  const config = await tempConfig(t)
+  const path = await writeSession(config, 'p', S, reqs('m', 1))
+  await writeAgent(config, 'p', S, 'a', reqs('a', 2))
+  await writeAgent(config, 'p', S, 'workflows/run1/b', reqs('b', 4))
+  const dir = join(dirname(path), S, 'subagents')
+  const session = reader(config)
+  await chmod(join(dir, 'workflows'), 0)
+  const some = await session.refresh()
+  assert.deepEqual([some.total.requests, some.isPartial], [3, true])
+  await chmod(join(dir, 'workflows'), 0o700)
+  const all = await session.refresh()
+  assert.deepEqual([all.total.requests, all.isPartial], [7, false])
+  await chmod(dir, 0)
+  const none = await reader(config).refresh()
+  await chmod(dir, 0o700)
+  assert.deepEqual([none.total.requests, none.isPartial], [1, true])
+})
+
+test('不相關的專案資料夾讀不到時，不影響這個 session', async t => {
+  const config = await tempConfig(t)
+  await writeSession(config, 'p', S, reqs('m', 1))
+  const other = join(config, 'projects', 'other')
+  await mkdir(other)
+  await chmod(other, 0)
+  const [r, none] = [await reader(config).refresh(), await reader(config, sid(9)).refresh()]
+  await chmod(other, 0o700)
+  assert.deepEqual([r.isPartial, r.staleAgents, none.isEmpty], [false, [], true])
+})
+
+test('同一個請求出現在好幾個檔案時只算一次', async t => {
+  const config = await tempConfig(t)
+  const path = await writeSession(config, 'p', S, reqs('m', 3))
+  await writeAgent(config, 'p', S, 'a', [...reqs('m', 3), ...reqs('a', 1)])
+  const session = reader(config)
+  const r = await session.refresh()
+  assert.equal(r.total.requests, 4)
+  assert.deepEqual(r.agents.map(a => a.totals.requests), [3, 1])
+  assert.equal(session.activity(false).timeline(10).bins.reduce((n, b) => n + b.requests, 0), 4)
+  const B = sid(2)
+  await writeSession(config, 'p', B, [derived(B, { id: S, via: 'clear' }), ...reqs('n', 1)])
+  await mkdir(join(dirname(path), B, 'subagents'), { recursive: true })
+  await link(join(dirname(path), S, 'subagents', 'agent-a.jsonl'), join(dirname(path), B, 'subagents', 'agent-a.jsonl'))
+  const later = await reader(config, B).refresh()
+  assert.deepEqual([later.total.requests, later.chainTotal.requests, agentSum(later.chainAgents)], [5, 5, 5])
+  assert.deepEqual(later.chainAgents.map(a => [a.id, a.totals.requests]), [[S, 3], ['a', 1], [B, 1]])
+})
+
+test('子程序紀錄的副本不當成另一個子程序', async t => {
+  const config = await tempConfig(t)
+  const [P, COPY] = [sid(21), sid(22)]
+  await writeSession(config, 'p', S, reqs('m', 1))
+  const path = await writeSession(config, 'p', P, [derived(P, { id: S, via: 'subprocess', started: P }), ...reqs('p', 2)])
+  await copyFile(path, join(dirname(path), `${COPY}.jsonl`))
+  assert.deepEqual((await reader(config).refresh()).agents.map(a => a.id), [S, P])
+})
+
+test('紀錄檔被清空或改寫時，累計不減少', async t => {
+  const config = await tempConfig(t)
+  const path = await writeSession(config, 'p', S, reqs('m', 3))
+  const session = reader(config)
+  await session.refresh()
+  await writeFile(path, '')
+  assert.equal((await session.refresh()).total.requests, 3)
+  await writeFile(path, lines([...reqs('m', 1), ...reqs('n', 1)]))
+  const r = await session.refresh()
+  assert.equal(r.total.requests, 4)
+  assert.equal(agentSum(r.agents), 4)
+})
+
 test('指令輸出 JSON，找不到時說明原因', async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 2))
@@ -241,4 +352,8 @@ test('指令輸出 JSON，找不到時說明原因', async t => {
   const failed = await run(sid(9)).catch(e => e)
   assert.equal(failed.code, 1)
   assert.match(failed.stderr, /找不到/)
+  await chmod(await writeSession(config, 'p', S, reqs('m', 2)), 0)
+  const unread = await promisify(execFile)(process.execPath, [bin, S], { env: { ...process.env, CLAUDE_CONFIG_DIR: config } })
+  assert.match(unread.stdout, /請求 —　↑ —　↓ —　估算 —/)
+  assert.match(unread.stdout, /從未讀到/)
 })

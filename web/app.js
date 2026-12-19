@@ -35,6 +35,8 @@ const state = {
   isChain: false,
   open: new Set(),
   lostAt: null,
+  /** 有區塊載入失敗，下次更新時要重畫並重試。 */
+  isBehind: false,
   redraw,
   get,
   setChain(isChain) {
@@ -100,7 +102,9 @@ async function poll() {
     receivedAt = Date.now()
     state.lostAt = null
     if (res.status !== 304) state.data = await res.json()
-    if (res.status !== 304 || wasLost) redraw()
+    const isBehind = state.isBehind
+    state.isBehind = false
+    if (res.status !== 304 || wasLost || isBehind) redraw()
     if (activityRev !== state.data.rev && !state.data.report.isEmpty) {
       activityRev = state.data.rev
       await loadActivity()

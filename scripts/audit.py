@@ -1,7 +1,7 @@
 """獨立核對：只用原始紀錄計算每個 session 的請求數和 token 數，不使用 core/ 的任何程式。
 
 標準輸入：{"sessions": {"<session ID>": ["<檔案路徑>", ...]}, "sizes": {"<檔案路徑>": 位元組數}}
-標準輸出：{"<session ID>": [請求數, 輸入, 快取讀取, 5 分鐘寫入, 1 小時寫入, 輸出]}
+標準輸出：{"sessions": {"<session ID>": [請求數, 輸入, 快取讀取, 5 分鐘寫入, 1 小時寫入, 輸出]}, "duplicates": 跨檔案重複的請求數}
 """
 import json
 import sys
@@ -38,7 +38,14 @@ def usage_by_message(path, size):
 
 job = json.load(sys.stdin)
 result = {}
+duplicates = 0
 for session, paths in job["sessions"].items():
-    rows = [tokens for path in paths for tokens in usage_by_message(path, job["sizes"][path]).values()]
+    # 同一個請求可能出現在好幾個檔案，以 ID 合併後只算一次。
+    merged = {}
+    for path in paths:
+        found = usage_by_message(path, job["sizes"][path])
+        duplicates += len(merged.keys() & found.keys())
+        merged.update(found)
+    rows = list(merged.values())
     result[session] = [len(rows)] + [sum(column) for column in zip(*rows)] if rows else [0] * 6
-json.dump(result, sys.stdout)
+json.dump({"sessions": result, "duplicates": duplicates}, sys.stdout)

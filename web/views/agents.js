@@ -29,7 +29,7 @@ function statusOf(a) {
 const COLUMNS = [
   ['模型', a => h('span', null, modelName(a.model), a.effort && h('small', null, ` ${a.effort}`))],
   ['請求', a => count(a.totals?.requests)],
-  ['工具', (a, state) => count(a.isTotal ? sumOf(state, 'tools') : state.activity?.counts[a.id]?.tools)],
+  ['工具', (a, state) => count(a.isTotal ? sumOf(state, 'tools') : a.totals && state.activity?.counts[a.id]?.tools)],
   ['↑', a => tokens(a.totals?.up)],
   ['↓', a => tokens(a.totals?.down)],
   ['費用', a => cost(a.totals)],
@@ -40,7 +40,7 @@ const COLUMNS = [
 const NO_TOTAL = new Set(['模型', 'Context', '派工／回報'])
 
 const sizeOf = size => (size ? `≈ ${tokens(size.dispatch)}／${tokens(size.report)}` : '')
-const sumOf = (state, key) => state.activity && (state.isChain ? state.data.report.chainAgents : state.data.report.agents).reduce((n, a) => n + (state.activity.counts[a.id]?.[key] ?? 0), 0)
+const sumOf = (state, key) => (state.isChain ? state.data.report.chainTotal : state.data.report.total) && state.activity && (state.isChain ? state.data.report.chainAgents : state.data.report.agents).reduce((n, a) => n + (state.activity.counts[a.id]?.[key] ?? 0), 0)
 
 const cells = (a, state) => COLUMNS.map(([label, of], n) => h('td', { class: n > 0 && 'number', 'data-label': label }, of(a, state)))
 

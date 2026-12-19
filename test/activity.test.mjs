@@ -20,9 +20,11 @@ const notice = (task, tool, status, report) => `<task-notification>\n<task-id>${
 const queued = (minutes, prompt, commandMode = 'prompt') => ({ type: 'attachment', uuid: uuid(), timestamp: at(minutes), attachment: { type: 'queued_command', prompt, commandMode, origin: { kind: commandMode === 'prompt' ? 'human' : 'task-notification' } } })
 
 function agent(id, rows, more) {
-  const it = { id, kind: 'main', parentId: null, log: new AgentLog(), ledger: new Ledger(), toolUseId: null, ...more }
+  const it = { id, kind: 'main', parentId: null, log: new AgentLog(), requests: new Map(), toolUseId: null, ...more }
   it.log.add(rows)
-  it.ledger.add(rows)
+  const ledger = new Ledger()
+  ledger.add(rows)
+  it.requests = ledger.requests
   return it
 }
 const of = rows => new Activity([agent('m', rows)])

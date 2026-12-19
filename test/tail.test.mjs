@@ -120,3 +120,16 @@ test('20 MB 的檔案內容完整', async t => {
   assert.deepEqual((await tail.poll()).rows, rows)
   assert.equal(tail.size, Buffer.byteLength(text))
 })
+
+test('檔案被就地改寫後又變長，從頭重讀，不漏掉內容', async t => {
+  const path = join(await tempConfig(t), 'x.jsonl')
+  await writeFile(path, '{"n":1}\n{"n":2}\n')
+  const tail = new Tail(path)
+  await tail.poll()
+  await writeFile(path, '{"n":1}\n{"n":3}\n{"n":4}\n')
+  const r = await tail.poll()
+  assert.deepEqual([r.wasReset, r.rows.map(x => x.n)], [true, [1, 3, 4]])
+  await appendFile(path, '{"n":5}\n')
+  const next = await tail.poll()
+  assert.deepEqual([next.wasReset, next.rows.map(x => x.n)], [false, [5]])
+})
