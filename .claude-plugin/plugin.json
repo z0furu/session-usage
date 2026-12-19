@@ -1,0 +1,7 @@
+{
+  "name": "session-meter",
+  "version": "0.1.0",
+  "description": "對話框上方顯示 Context 用量，並在本機網頁顯示這個 session 的完整用量。",
+  "author": { "name": "guanyu" },
+  "types": "./types/index.d.ts"
+}
