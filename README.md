@@ -18,10 +18,8 @@ Claude Code 外掛，顯示目前 session 的 Context 用量，並用本機網�
 
 ## 安裝
 
-把這個資料夾放到 `~/Project/session-usage`，然後執行：
-
 ```bash
-claude plugin marketplace add ~/Project/session-usage
+claude plugin marketplace add z0furu/session-usage
 ```
 
 ```bash
@@ -34,7 +32,15 @@ claude plugin install session-usage@session-usage
 
 ## 更新
 
-外掛直接讀取這個資料夾，更新檔案後開新的 session 即可。下次按「開啟詳情」時，本機程式會自動換成新版。
+```bash
+claude plugin marketplace update session-usage
+```
+
+```bash
+claude plugin update session-usage@session-usage
+```
+
+之後開啟的 session 會使用新版。下次按「開啟詳情」時，本機程式也會自動換成新版。
 
 ## 移除
 
@@ -70,6 +76,14 @@ claude plugin marketplace remove session-usage
 - 費用依 [官方價格](https://platform.claude.com/docs/en/about-claude/pricing) 估算。價格調整或有新模型時，修改 `core/prices.json`；沒有價格的模型會標示「未計價」。
 
 ## 開發
+
+修改程式時，把儲存庫下載到本機，安裝時改用資料夾路徑：
+
+```bash
+claude plugin marketplace add ~/Project/session-usage
+```
+
+這樣外掛會直接讀取該資料夾，改完開新的 session 就會生效。發布新版時要提高 `.claude-plugin/plugin.json` 的 `version`，其他電腦才會更新。
 
 ```bash
 npm test

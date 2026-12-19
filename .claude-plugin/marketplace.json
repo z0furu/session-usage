@@ -1,5 +1,6 @@
 {
   "name": "session-usage",
-  "owner": { "name": "guanyu" },
+  "owner": { "name": "z0furu" },
+  "metadata": { "description": "Claude Code 的 session 用量工具" },
   "plugins": [{ "name": "session-usage", "source": "./" }]
 }
