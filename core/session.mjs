@@ -211,6 +211,7 @@ export class SessionReader {
     const agents = reportsOf(current)
     const chainAgents = present.flatMap(s => (s === current ? agents : reportsOf(s)))
     const totalOf = list => sumTotals(list.flatMap(a => a.totals ?? []))
+    const official = present.map(s => s.main.ledger.officialUsd)
     const updatedAt = Math.max(0, ...readers.map(r => r.tail.mtimeMs))
     return {
       sessionId: this.sid,
@@ -227,6 +228,9 @@ export class SessionReader {
       segments: segments.map(s => ({ sessionId: s.sid, isMissing: s.isMissing })),
       chainTotal: totalOf(chainAgents),
       chainAgents,
+      // 有一段沒有官方計數時，加總會偏低又看不出來，所以不提供。
+      chainOfficialUsd: official.includes(null) ? null : official.reduce((a, b) => a + b, 0),
+      chainCompactions: present.flatMap(s => s.main.ledger.compactions),
     }
   }
 }

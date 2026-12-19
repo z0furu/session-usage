@@ -132,6 +132,20 @@ test('/clear 之前的每一段都能相加，刪除的段落會說明', async t
   assert.deepEqual(later.staleAgents, [])
 })
 
+test('/clear 之前的官方計數與壓縮也相加，有一段沒有官方計數就是 null', async t => {
+  const config = await tempConfig(t)
+  const [A, B] = [sid(11), sid(12)]
+  const extra = (n, ts) => [{ type: 'cost-state', startTime: n, totalCostUSD: n }, { type: 'system', subtype: 'compact_boundary', uuid: ts, timestamp: ts, compactMetadata: {} }]
+  await writeSession(config, 'p', A, [...reqs('a', 1), ...extra(2, 't1')])
+  const path = await writeSession(config, 'p', B, [derived(B, { id: A, via: 'clear' }), ...reqs('b', 1)])
+  const session = reader(config, B)
+  assert.equal((await session.refresh()).chainOfficialUsd, null)
+  await appendFile(path, lines(extra(3, 't2')))
+  const r = await session.refresh()
+  assert.deepEqual([r.officialUsd, r.chainOfficialUsd], [3, 5])
+  assert.deepEqual([r.compactions.length, r.chainCompactions.map(c => c.ts)], [1, ['t1', 't2']])
+})
+
 test('launch 不相加，循環的關係每段只算一次', async t => {
   const config = await tempConfig(t)
   const [A, B, C] = [sid(11), sid(12), sid(13)]

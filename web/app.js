@@ -1,0 +1,86 @@
+import { h } from './dom.js'
+import * as agents from './views/agents.js'
+import * as cost from './views/cost.js'
+import * as header from './views/header.js'
+import * as overview from './views/overview.js'
+
+const POLL_MS = 2000
+const RETRY_MS = 5000
+const VIEWS = { header, overview, cost, agents }
+const sid = location.pathname.split('/').at(-1)
+const app = document.getElementById('app')
+
+// 權杖只放在 # 之後，讀到後就從網址列移除，重新整理時從這個分頁的暫存取回。
+function takeToken() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('t')
+  if (token) {
+    sessionStorage.setItem('token', token)
+    history.replaceState(null, '', location.pathname)
+  }
+}
+takeToken()
+
+const roots = Object.fromEntries(Object.keys(VIEWS).map(name => [name, h('div', { id: name })]))
+const state = {
+  data: null,
+  isChain: false,
+  open: new Set(),
+  lostAt: null,
+  redraw,
+  setChain(isChain) {
+    state.isChain = isChain
+    redraw()
+  },
+}
+
+const message = (title, text) => app.replaceChildren(h('div', { class: 'empty' }, h('h1', null, title), h('p', null, text)))
+
+function redraw() {
+  if (!state.data) return
+  const { report } = state.data
+  document.title = `${report.title ?? sid.slice(0, 8)} · session-meter`
+  if (report.isEmpty) return message('這個 session 還沒有紀錄', state.lostAt ? '連線中斷。請回到 Claude Code 再按一次「開啟詳情」。' : '送出第一則訊息後，這裡會自動更新。')
+  if (roots.header.parentNode !== app) app.replaceChildren(...Object.values(roots))
+  const focused = document.activeElement?.dataset?.key
+  const top = scrollY
+  for (const [name, view] of Object.entries(VIEWS)) view.render(roots[name], state)
+  if (focused) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
+  scrollTo(0, top)
+}
+
+let timer
+let receivedAt = null
+let isPolling = false
+
+async function poll() {
+  if (isPolling) return
+  isPolling = true
+  clearTimeout(timer)
+  let wait = POLL_MS
+  try {
+    const rev = state.data ? `?rev=${state.data.rev}` : ''
+    const res = await fetch(`/api/session/${sid}${rev}`, { headers: { authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` } })
+    if (res.status !== 304 && !res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
+    const wasLost = state.lostAt !== null
+    receivedAt = Date.now()
+    state.lostAt = null
+    if (res.status !== 304) state.data = await res.json()
+    if (res.status !== 304 || wasLost) redraw()
+  } catch (error) {
+    wait = RETRY_MS
+    if (state.data && state.lostAt === null) {
+      state.lostAt = receivedAt
+      redraw()
+    } else if (!state.data) message(error.status === 400 ? '網址不正確' : '無法連線', '請回到 Claude Code 再按一次「開啟詳情」。')
+  } finally {
+    isPolling = false
+    if (!document.hidden) timer = setTimeout(poll, wait)
+  }
+}
+
+document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(timer) : poll()))
+addEventListener('hashchange', () => {
+  takeToken()
+  poll()
+})
+poll()
