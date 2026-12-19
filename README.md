@@ -1,13 +1,14 @@
 # session-usage
 
-Claude Code 外掛，顯示目前 session 的 Context 用量，並用本機網頁列出整個 session 的累計用量：主代理、子代理和 `claude -p` 子程序都會計入，壓縮或 `/clear` 之後也不會歸零。
+Claude Code 外掛，顯示目前 session 的 Context 用量，並在 Claude Code 的面板列出整個 session 的累計用量：主代理、子代理和 `claude -p` 子程序都會計入，壓縮或 `/clear` 之後也不會歸零。
 
 資料只從這台電腦的 session 紀錄讀取，不會修改紀錄，也不會傳到網路上。
 
 ## 功能
 
 - **對話框上方**：Context 用量、長條、距離自動壓縮還有多少。收到 Claude 第一次回覆後出現。
-- **本機網頁**：按「開啟詳情」開啟。包含累計 ↑↓、費用（估算與官方計數並列）、時間軸、每個代理的用量、工具與 skill 統計、回合紀錄和事件紀錄。
+- **用量面板**：按「詳情」，直接在 Claude Code 裡開啟。分成總覽（累計 ↑↓、費用、時間軸）、代理、工具、回合和事件五個分頁，開著時每 3 秒更新。
+- **本機網頁（選用）**：同樣的內容，在面板最下方按「在瀏覽器開啟」。
 - **指令列**：`node bin/session-usage.mjs <session ID> [--json]`，用來核對數字。
 
 ## 需求
@@ -40,7 +41,7 @@ claude plugin marketplace update session-usage
 claude plugin update session-usage@session-usage
 ```
 
-之後開啟的 session 會使用新版。下次按「開啟詳情」時，本機程式也會自動換成新版。
+之後開啟的 session 會使用新版。下次按「詳情」時，本機程式也會自動換成新版。
 
 ## 移除
 

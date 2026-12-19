@@ -1,23 +1,11 @@
 import { card, fold, h, table } from '../dom.js'
 import { cost as costOf, count, modelName, percent, tokens, usd } from '../format.js'
-import { labelOf } from './agents.js'
+import { COST_KINDS, labelOf, scopeOf, upOf } from '../summary.js'
 
-const KINDS = [
-  ['input', '輸入'],
-  ['cacheRead', '快取讀取'],
-  ['cacheWrite5m', '快取寫入（5 分鐘）'],
-  ['cacheWrite1h', '快取寫入（1 小時）'],
-  ['output', '輸出'],
-  ['webSearch', '網頁搜尋'],
-]
-const upOf = t => t.input + t.cacheRead + t.cacheWrite5m + t.cacheWrite1h
 const number = (label, of) => ({ label, of, isNumber: true })
 
 export function render(root, state) {
-  const { report } = state.data
-  const total = state.isChain ? report.chainTotal : report.total
-  const agents = state.isChain ? report.chainAgents : report.agents
-  const official = state.isChain ? report.chainOfficialUsd : report.officialUsd
+  const { total, agents, official } = scopeOf(state.data.report, state.isChain)
   if (!total) return root.replaceChildren(card('費用', h('p', { class: 'muted' }, '估算 —　紀錄從未讀到。')))
   const most = Math.max(...Object.values(total.usdByKind), 1e-9)
   const unpriced = Object.entries(total.unpriced)
@@ -31,7 +19,7 @@ export function render(root, state) {
       h(
         'div',
         { class: 'bars' },
-        KINDS.filter(([kind]) => total.usdByKind[kind] > 0 || total.tokens[kind] > 0).map(([kind, label]) => {
+        COST_KINDS.filter(([kind]) => total.usdByKind[kind] > 0 || total.tokens[kind] > 0).map(([kind, label]) => {
           const cost = total.usdByKind[kind]
           return [
             h('span', null, label),

@@ -75,7 +75,7 @@ function redraw() {
   if (!state.data) return
   const { report } = state.data
   document.title = `${report.title ?? sid.slice(0, 8)} · session-usage`
-  if (report.isEmpty) return message('這個 session 還沒有紀錄', state.lostAt ? '連線中斷。請回到 Claude Code 再按一次「開啟詳情」。' : '送出第一則訊息後，這裡會自動更新。')
+  if (report.isEmpty) return message('這個 session 還沒有紀錄', state.lostAt ? '連線中斷。請回到 Claude Code，從用量面板再按一次「在瀏覽器開啟」。' : '送出第一則訊息後，這裡會自動更新。')
   if (roots.header.parentNode !== app) app.replaceChildren(...Object.values(roots))
   const focused = document.activeElement?.dataset?.key
   const top = scrollY
@@ -114,7 +114,7 @@ async function poll() {
     if (state.data && state.lostAt === null) {
       state.lostAt = receivedAt
       redraw()
-    } else if (!state.data) message(error.status === 400 ? '網址不正確' : '無法連線', '請回到 Claude Code 再按一次「開啟詳情」。')
+    } else if (!state.data) message(error.status === 400 ? '網址不正確' : '無法連線', '請回到 Claude Code，從用量面板再按一次「在瀏覽器開啟」。')
   } finally {
     isPolling = false
     if (!document.hidden) timer = setTimeout(poll, wait)

@@ -1,0 +1,275 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+const SID = '11111111-1111-4111-8111-111111111111'
+const OTHER = '22222222-2222-4222-8222-222222222222'
+const URL_LINE = '{"ok":true,"url":"http://127.0.0.1:5000/s/x#t=secret"}\n'
+const PANE = {
+  plugin: 'session-usage',
+  component: 'Pane',
+  requestId: 'session-usage',
+  props: { title: '用量', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+
+const totals = (over = {}) => ({
+  requests: 12, up: 1_500_000, down: 20_000, usd: 3.5, webSearches: 0, unpriced: {},
+  tokens: { input: 100, cacheRead: 1_400_000, cacheWrite5m: 0, cacheWrite1h: 99_900, output: 20_000 },
+  usdByKind: { input: 0.01, cacheRead: 1.5, cacheWrite5m: 0, cacheWrite1h: 0.99, output: 1, webSearch: 0 },
+  byModel: { 'claude-opus-5-5': { requests: 12, usd: 3.5, tokens: { input: 100, cacheRead: 1_400_000, cacheWrite5m: 0, cacheWrite1h: 99_900, output: 20_000 } } },
+  ...over,
+})
+const agent = (id: string, over = {}) => ({ id, kind: 'subagent', parentId: SID, name: 'Explore', description: `任務 ${id}`, model: 'claude-haiku-5-5', effort: null, status: 'done', isStale: false, totals: totals({ usd: 0.2 }), sinceCompact: null, context: 9000, ...over })
+const main = agent(SID, { kind: 'main', parentId: null, name: null, description: '標題', model: 'claude-opus-5-5', status: 'running' })
+const report = (over = {}) => {
+  const agents = [main, agent('a1'), agent('a2', { status: 'running' })]
+  const base = { sessionId: SID, title: '測試標題', cwd: '/p', updatedAt: 1, isEmpty: false, total: totals(), officialUsd: 3.6, compactions: [], agents, staleAgents: [], isPartial: false, badLines: 0, segments: [{ sessionId: SID, isMissing: false }] }
+  return { ...base, chainTotal: totals({ usd: 9 }), chainAgents: agents, chainOfficialUsd: 9.1, chainCompactions: [], ...over }
+}
+const bins = Array.from({ length: 120 }, (_, n) => ({ requests: n % 3, tools: n % 2, models: n % 3 ? { 'claude-opus-5-5': n % 3 } : {} }))
+const ACTIVITY = {
+  turns: Array.from({ length: 30 }, (_, n) => ({ n: n + 1, ts: '2026-12-19T00:00:00.000Z', text: `輸入 ${n + 1}`, requests: 1, tools: 2, up: 10, down: 5 })),
+  timeline: { start: '2026-12-19T00:00:00.000Z', end: '2026-12-19T01:00:00.000Z', binMs: 30_000, bins, marks: [{ kind: 'compact', agentId: SID, bin: 5, name: null }] },
+  shells: [], usage: { tools: [{ name: 'Read', count: 7, errors: 1, input: 100, result: 900 }], mcp: [], skills: [] },
+  away: { longestMs: 60_000, medianMs: 30_000, count: 2 }, handoffs: { a1: { dispatch: 100, report: 200 } }, counts: { [SID]: { tools: 7, shells: 0 } },
+}
+const event = (n: number) => ({ key: `k${n}`, agentId: SID, turn: 1, ts: '2026-12-19T00:00:00.000Z', kind: 'tool', name: 'Bash', detail: `指令 ${n}`, isError: n === 1, up: 10, down: 5 })
+const PARTS: Record<string, any> = { activity: ACTIVITY, files: { files: [{ path: '/p/src/a.ts', count: 3, ranges: ['全部'], tokens: 500, agents: [SID] }] }, events: { items: [event(1), event(2)], nextBefore: '["t","m",1]', total: 120 } }
+
+const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+const ok = (body: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) } })
+
+function world(on: On, over: { report?: () => any; fetch?: (url: string) => any; run?: (argv: readonly string[]) => any; sid?: () => string; isOpen?: () => boolean } = {}) {
+  const seen = { runs: [] as string[][], urls: [] as string[], tokens: new Set<unknown>(), clock: mock.clock(on, { now: 5 }) }
+  mock.env(on, { HOME: '/home/me' })
+  on('session.id', () => ({ value: over.sid?.() ?? SID }))
+  on('ui.panes', () => ({ value: over.isOpen?.() === false ? [] : [{ id: 'session-usage', title: '用量', isPlaced: true }] }) as any)
+  on('process.run', (_, e) => {
+    seen.runs.push([...e.argv])
+    return over.run?.(e.argv) ?? (e.argv.includes('--version') ? ran('v22.1.0\n') : ran(URL_LINE))
+  })
+  on('http.fetch', (_, e) => {
+    seen.urls.push(e.url)
+    seen.tokens.add(e.init?.headers?.authorization)
+    const said = over.fetch?.(e.url)
+    if (said) return said
+    const part = /\/api\/session\/[^/?]+\/([a-z]+)/.exec(e.url)?.[1]
+    if (part) return ok(PARTS[part])
+    return e.url.includes('rev=r1') ? { value: { status: 304, ok: false, headers: {}, text: '' } } : ok({ rev: 'r1', report: over.report?.() ?? report(), band: null })
+  })
+  return seen
+}
+const launches = (runs: string[][]) => runs.filter(a => a.some(x => x.endsWith('/server/launch.mjs')))
+const open = async ($: any, clock: any, surface = 'desktop', props = {}) => {
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, ...props }, surface })
+  await clock.advance(1)
+  return ui
+}
+const words = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).join('\n')
+
+for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
+  test(`${surface}：總覽顯示累計、費用和時間軸，每個分頁都畫得出來`, async ($, on) => {
+    const seen = world(on)
+    const ui = await open($, seen.clock, surface)
+    const said = await words(ui)
+    for (const part of ['測試標題', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', 'Opus 5.5', '時間軸']) expect(said).toContain(part)
+    expect([...seen.tokens]).toEqual(['Bearer secret'])
+    for (const [tab, part] of [['agents', '任務 a2'], ['tools', 'Read'], ['turns', '輸入 30'], ['events', '指令 2']]) {
+      await ui.press({ key: `tab-${tab}` })
+      await seen.clock.advance(1)
+      expect(await words(ui)).toContain(part)
+    }
+    await ui.unmount()
+  })
+}
+
+test('開啟面板不會打開瀏覽器；只有按「在瀏覽器開啟」才會', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  expect(launches(seen.runs).every(a => a.includes('--no-open'))).toBe(true)
+  await ui.press({ key: 'browser' })
+  expect(launches(seen.runs).at(-1)?.includes('--no-open')).toBe(false)
+  await ui.unmount()
+})
+
+test('Context 區塊顯示壓縮次數和上次壓縮後的用量', async ($, on) => {
+  const band = { sessionId: SID, tokens: 80_000, max: 200_000, threshold: 167_000, parts: [{ id: 'a', tokens: 20_000, color: 'x', isOpening: true }, { id: 'messages', tokens: 60_000, color: 'x', isOpening: false }], isStale: false, at: 1 }
+  const squeezed = { ...main, sinceCompact: totals({ up: 4000, down: 300 }) }
+  const seen = world(on, { fetch: url => (/session\/[^/]+$/.test(url) ? ok({ rev: 'r1', band, report: report({ agents: [squeezed], chainAgents: [squeezed], compactions: [{ pre: 150_000, post: 10_000 }] }) }) : undefined) })
+  const ui = await open($, seen.clock)
+  const said = await words(ui)
+  for (const part of ['80.0k / 200.0k（40%）', '167.0k 時自動壓縮', '開場內容 20.0k', '已壓縮 1 次，共釋放 140.0k', '上次壓縮後 ↑4.0k ↓300']) expect(said).toContain(part)
+  await ui.unmount()
+})
+
+test('已完成的代理收合，按一下展開', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await ui.press({ key: 'tab-agents' })
+  expect(await words(ui)).not.toContain('任務 a1')
+  await ui.press({ key: `done:${SID}` })
+  expect(await words(ui)).toContain('任務 a1')
+  await ui.unmount()
+})
+
+test('切換成含 /clear 之前的範圍', async ($, on) => {
+  const seen = world(on, { report: () => report({ segments: [{ isMissing: false }, { isMissing: false }] }) })
+  const ui = await open($, seen.clock)
+  expect(await words(ui)).toContain('$3.50')
+  await ui.press({ key: 'range-chain' })
+  await seen.clock.advance(1)
+  expect(await words(ui)).toContain('$9.00')
+  expect(seen.urls.at(-1)).toContain('activity?chain=1')
+  await ui.unmount()
+})
+
+test('只有一段紀錄時不顯示範圍切換', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  expect(await ui.find({ key: 'range-chain' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('事件可以翻頁，換篩選條件後回到第一頁', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await ui.press({ key: 'tab-events' })
+  await seen.clock.advance(1)
+  await ui.press({ key: 'older' })
+  await seen.clock.advance(1)
+  expect(seen.urls.at(-1)).toContain(`before=${encodeURIComponent('["t","m",1]')}`)
+  await ui.select({ key: 'kind', value: 'tool' })
+  await seen.clock.advance(1)
+  expect(seen.urls.at(-1)).toContain('kind=tool')
+  expect(seen.urls.at(-1)).not.toContain('before=')
+  await ui.unmount()
+})
+
+test('定期更新；沒有變動時不重新下載活動資料；關閉面板後停止', async ($, on) => {
+  let isOpen = true
+  const seen = world(on, { isOpen: () => isOpen })
+  const ui = await open($, seen.clock)
+  const before = seen.urls.length
+  await seen.clock.advance(3_000)
+  expect(seen.urls.length).toBe(before + 1)
+  expect(seen.urls.at(-1)).toContain('rev=r1')
+  isOpen = false
+  await ui.unmount()
+  await seen.clock.advance(3_000)
+  const after = seen.urls.length
+  await seen.clock.advance(30_000)
+  expect(seen.urls.length).toBe(after)
+})
+
+test('本機程式結束後自動重新啟動，數字不會消失', async ($, on) => {
+  let isDown = false
+  const seen = world(on, {
+    fetch: () => (isDown ? { deny: 'ECONNREFUSED' } : undefined),
+    run: argv => {
+      if (argv.some(a => a.endsWith('launch.mjs'))) isDown = false
+      return undefined
+    },
+  })
+  const ui = await open($, seen.clock)
+  const count = launches(seen.runs).length
+  isDown = true
+  await seen.clock.advance(3_000)
+  expect(launches(seen.runs).length).toBe(count + 1)
+  expect(await words(ui)).toContain('$3.50')
+  expect(await ui.find({ key: 'retry' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('連線中斷時保留上次的數字並說明，不會自動一直重試；按「重試」恢復', async ($, on) => {
+  let isDown = false
+  const seen = world(on, { fetch: () => (isDown ? { deny: 'ECONNREFUSED' } : undefined) })
+  const ui = await open($, seen.clock)
+  isDown = true
+  await seen.clock.advance(3_000)
+  const said = await words(ui)
+  expect(said).toContain('$3.50')
+  expect(said).toContain('連線中斷')
+  const count = seen.runs.length
+  await seen.clock.advance(30_000)
+  expect(seen.runs.length).toBe(count)
+  isDown = false
+  await ui.press({ key: 'retry' })
+  await seen.clock.advance(1)
+  expect(await words(ui)).not.toContain('連線中斷')
+  await ui.unmount()
+})
+
+test('找不到 node 時在面板說明怎麼安裝', async ($, on) => {
+  const seen = world(on, { run: () => ({ deny: 'ENOENT' }) })
+  const ui = await open($, seen.clock)
+  expect(await words(ui)).toContain('brew install node')
+  expect(await ui.find({ key: 'retry' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('本機程式啟動失敗時顯示原因', async ($, on) => {
+  const seen = world(on, { run: argv => (argv.includes('--version') ? undefined : ran('{"ok":false,"reason":"等不到本機程式回應"}\n')) })
+  const ui = await open($, seen.clock)
+  expect(await words(ui)).toContain('等不到本機程式回應')
+  await ui.unmount()
+})
+
+test('從未讀到的數字顯示「—」，不顯示 0', async ($, on) => {
+  const unread = { ...main, totals: null }
+  const seen = world(on, { report: () => report({ total: null, chainTotal: null, agents: [unread], chainAgents: [unread] }) })
+  const ui = await open($, seen.clock)
+  const said = await words(ui)
+  expect(said).toContain('—')
+  expect(said).toContain('從未讀到')
+  expect(said).not.toMatch(/^0$|^\$0\.00$/m)
+  await ui.unmount()
+})
+
+test('/clear 之後換成新的 session，不留下舊數字', async ($, on) => {
+  let sid = SID
+  const seen = world(on, { sid: () => sid, report: () => (sid === SID ? report() : report({ sessionId: OTHER, isEmpty: true, total: null })) })
+  const ui = await open($, seen.clock)
+  expect(await words(ui)).toContain('$3.50')
+  sid = OTHER
+  await seen.clock.advance(3_000)
+  const said = await words(ui)
+  expect(said).not.toContain('$3.50')
+  expect(said).toContain('還沒有紀錄')
+  expect(seen.urls.at(-1)).toContain(OTHER)
+  await ui.unmount()
+})
+
+test('最小化成小工具時只顯示重點', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock, 'desktop', { placement: 'widget' })
+  const said = await words(ui)
+  expect(said).toContain('$3.50')
+  expect(said).not.toContain('快取讀取')
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
+  await ui.unmount()
+})
+
+test('代理很多時分批顯示', async ($, on) => {
+  const many = [main, ...Array.from({ length: 300 }, (_, n) => agent(`x${n}`, { status: 'running' }))]
+  const seen = world(on, { report: () => report({ agents: many, chainAgents: many }) })
+  const ui = await open($, seen.clock)
+  await ui.press({ key: 'tab-agents' })
+  expect(await words(ui)).not.toContain('任務 x299')
+  expect(await words(ui)).toContain('代理（301）')
+  for (let n = 0; n < 10 && (await ui.find({ key: 'more-agents' })); n++) await ui.press({ key: 'more-agents' })
+  expect(await words(ui)).toContain('任務 x299')
+  await ui.unmount()
+})
+
+const custom = '/Users/me/.nvm/versions/node/v22.1.0/bin/node'
+for (const [name, run, want] of [
+  ['PATH 裡沒有 node 時使用 Homebrew 的 node', (argv: readonly string[]) => (argv[0] === 'node' ? { deny: 'ENOENT' } : undefined), '/opt/homebrew/bin/node'],
+  ['node 太舊就繼續找下一個', (argv: readonly string[]) => (argv[0] === 'node' && argv[1] === '--version' ? ran('v18.20.0\n') : undefined), '/opt/homebrew/bin/node'],
+  ['由登入 shell 找到其他位置的 node', (argv: readonly string[]) => (argv[0] === '/bin/zsh' ? ran(`${custom}\n`) : argv[0] === custom ? undefined : { deny: 'ENOENT' }), custom],
+] as const) {
+  test(name, async ($, on) => {
+    const seen = world(on, { run })
+    const ui = await open($, seen.clock)
+    expect(launches(seen.runs).at(-1)?.[0]).toBe(want)
+    await ui.unmount()
+  })
+}

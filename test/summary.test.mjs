@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { noticesOf, rowsOf, summaryOf } from '../web/summary.js'
+
+const totals = (over = {}) => ({ requests: 3, up: 1000, down: 50, usd: 1, unpriced: {}, tokens: { cacheRead: 900 }, ...over })
+const agent = (id, over = {}) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', status: 'running', isStale: false, totals: totals(), sinceCompact: null, ...over })
+const report = (over = {}) => {
+  const agents = over.agents ?? [agent('m'), agent('a')]
+  return { total: totals(), officialUsd: 2, compactions: [{ pre: 900, post: 100 }], agents, segments: [{ isMissing: false }], badLines: 0, isPartial: false, chainTotal: totals({ requests: 9 }), chainAgents: [...agents, agent('old')], chainOfficialUsd: null, chainCompactions: [], ...over }
+}
+const activity = { turns: [{ n: 0 }, { n: 1 }, { n: 2 }], counts: { m: { tools: 4 }, a: { tools: 1 }, old: { tools: 10 } }, away: { longestMs: 5, medianMs: 3 } }
+
+test('摘要依範圍計算', () => {
+  const now = summaryOf(report(), activity, false)
+  assert.deepEqual([now.total.requests, now.official, now.agentCount, now.compactions, now.freed, now.turns, now.tools, now.cacheRatio], [3, 2, 2, 1, 800, 2, 5, 0.9])
+  const chain = summaryOf(report(), activity, true)
+  assert.deepEqual([chain.total.requests, chain.official, chain.agentCount, chain.compactions, chain.tools], [9, null, 3, 0, 15])
+})
+
+test('從未讀到紀錄時是空值，不是 0', () => {
+  const s = summaryOf(report({ total: null, agents: [agent('m', { totals: null })] }), activity, false)
+  assert.deepEqual([s.total, s.compactions, s.turns, s.tools, s.cacheRatio], [null, null, null, null, null])
+})
+
+test('活動資料還沒載入時，工具和回合是空值', () => {
+  const s = summaryOf(report(), undefined, false)
+  assert.deepEqual([s.tools, s.turns, s.away], [null, null, null])
+})
+
+test('提示說明哪些數字可能不完整', () => {
+  assert.deepEqual(noticesOf(report(), { isChain: false }), [])
+  const agents = [agent('m'), agent('a', { isStale: true, description: '查資料' }), agent('b', { totals: null, name: 'Explore' })]
+  const all = noticesOf(report({ agents, chainAgents: agents, isPartial: true, badLines: 2, segments: [{ isMissing: true }, { isMissing: false }] }), { isChain: true })
+  assert.equal(all.length, 5)
+  assert.match(all[0], /1 個代理的紀錄讀取失敗.*查資料/)
+  assert.match(all[1], /從未讀到.*Explore/)
+})
+
+test('代理清單：執行中的在前面，完成的收合成一列', () => {
+  const agents = [agent('m'), agent('a', { status: 'done' }), agent('b'), agent('c', { status: 'done' })]
+  const shown = [...rowsOf(agents, () => false)]
+  assert.deepEqual(shown.map(r => r.group ? [r.group, r.count, r.depth] : [r.agent.id, r.depth]), [['m', 0], ['b', 1], ['done:m', 2, 1]])
+  const open = [...rowsOf(agents, () => true)]
+  assert.deepEqual(open.filter(r => r.agent).map(r => r.agent.id), ['m', 'b', 'a', 'c'])
+})

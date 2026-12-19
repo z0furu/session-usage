@@ -1,3 +1,4 @@
+/** `color` 沒有用在畫面上，保留給讀取快照的網頁。 */
 export type BandPart = { id: string; tokens: number; color: string; isOpening: boolean }
 
 /** 對話框上方 UI 的資料。沒有 `threshold` 代表自動壓縮已關閉。 */
@@ -11,8 +12,26 @@ export type Band = {
   at: number
 }
 
+export type PaneTab = 'overview' | 'agents' | 'tools' | 'turns' | 'events'
+
+/** 面板目前顯示什麼。 */
+export type PaneView = {
+  tab: PaneTab
+  /** 包含 `/clear` 之前的段落。 */
+  isChain: boolean
+  /** 事件的篩選條件，空字串代表全部。 */
+  agent: string
+  kind: string
+  /** 往前翻過的每一頁的起點，空陣列代表最新的一頁。 */
+  cursors: string[]
+  /** 各清單按過幾次「顯示更多」。 */
+  more: Record<string, number>
+  /** 展開的已完成代理群組。 */
+  open: string[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'session-usage': { band: Band | null }
+    'session-usage': { band: Band | null; view: PaneView; beat: number }
   }
 }

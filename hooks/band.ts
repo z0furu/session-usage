@@ -4,8 +4,6 @@ import type { Band } from '../types'
 
 // 把 Claude Code 的用量資料轉成上方 UI 要畫的內容。純函式，不碰檔案也不碰畫面。
 
-const MARK_PERCENT = 0.4
-
 export function formatTokens(n: number): string {
   if (n < 1000) return String(Math.round(n))
   if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`
@@ -32,41 +30,35 @@ export function bandOf(sessionId: string, usage: SessionUsage | undefined, previ
   }
 }
 
-export function lineOf(band: Band): string {
-  const used = `${formatTokens(band.tokens)} / ${formatTokens(band.max)}`
-  const stale = band.isStale ? ' · 未更新' : ''
-  if (band.threshold === undefined) return `${used} · 自動壓縮已關閉${stale}`
+/** 左側的用量：`31%` 和 `309.6k / 1m`。 */
+export const usedOf = (band: Band) => ({ percent: `${Math.round((band.tokens / band.max) * 100)}%`, size: `${formatTokens(band.tokens)} / ${formatTokens(band.max)}` })
+
+/** 右側的說明：離自動壓縮還有多少。 */
+export function roomOf(band: Band): string {
+  const stale = band.isStale ? '未更新 · ' : ''
+  if (band.threshold === undefined) return `${stale}自動壓縮已關閉`
   const room = band.threshold - band.tokens
-  const said = room >= 0 ? `距離自動壓縮還有 ${formatTokens(room)}` : `已超過自動壓縮位置 ${formatTokens(-room)}`
-  return `${used} · ${said}（${formatTokens(band.threshold)} 時觸發）${stale}`
+  return stale + (room >= 0 ? `還有 ${formatTokens(room)} 才自動壓縮` : `已超過自動壓縮位置 ${formatTokens(-room)}`)
 }
 
 export const isNear = (band: Band): boolean => band.threshold !== undefined && band.threshold - band.tokens < band.max * 0.1
 
-/** 長條每一段的寬度。分類是估計值，所以依比例縮放到實際用量。 */
-export function widthsOf(band: Band): { id: string; color: string; percent: number }[] {
-  const hasMark = band.threshold !== undefined
-  const room = 100 - (hasMark ? MARK_PERCENT : 0)
-  const used = Math.min(room, (band.tokens / band.max) * 100)
-  const sum = band.parts.reduce((n, p) => n + p.tokens, 0)
-  const parts = sum > 0 ? band.parts.map(p => ({ id: p.id, color: p.color, percent: (p.tokens / sum) * used })) : [{ id: 'used', color: 'permission', percent: used }]
-  if (!hasMark) return [...parts, { id: 'free', color: 'inactive', percent: room - used }]
-  const mark = Math.max(used, Math.min(room, ((band.threshold ?? 0) / band.max) * 100))
-  return [...parts, { id: 'free', color: 'inactive', percent: mark - used }, { id: 'threshold', color: 'error', percent: MARK_PERCENT }, { id: 'buffer', color: 'error', percent: room - mark }]
-}
+export type Segment = { id: 'opening' | 'messages' | 'free' | 'buffer'; cells: number }
 
-/** 把寬度換成整數格數，總和固定為 `total`；自動壓縮的記號固定一格。 */
-export function cellsOf(band: Band, total: number): { id: string; color: string; cells: number }[] {
-  const widths = widthsOf(band)
-  const marks = widths.filter(w => w.id === 'threshold').length
-  const rest = widths.filter(w => w.id !== 'threshold')
-  const sum = rest.reduce((n, w) => n + w.percent, 0) || 1
-  const exact = rest.map(w => ({ ...w, exact: (w.percent / sum) * (total - marks) }))
-  const cells = new Map(exact.map(w => [w.id, Math.floor(w.exact)]))
-  let left = total - marks - [...cells.values()].reduce((n, c) => n + c, 0)
-  for (const w of [...exact].sort((a, b) => (b.exact % 1) - (a.exact % 1))) {
-    if (left-- <= 0) break
-    cells.set(w.id, (cells.get(w.id) ?? 0) + 1)
-  }
-  return widths.map(w => ({ id: w.id, color: w.color, cells: w.id === 'threshold' ? 1 : (cells.get(w.id) ?? 0) }))
+/**
+ * 長條的四段：開場內容、對話、可用空間、自動壓縮之後的空間。回傳整數格數，總和固定為 `total`。
+ * 分類是估計值，所以依比例縮放到實際用量。
+ */
+export function segmentsOf(band: Band, total: number): Segment[] {
+  const used = Math.min(1, band.tokens / band.max)
+  const sum = band.parts.reduce((n, p) => n + p.tokens, 0)
+  const opening = sum > 0 ? (band.parts.filter(p => p.isOpening).reduce((n, p) => n + p.tokens, 0) / sum) * used : 0
+  const mark = band.threshold === undefined ? 1 : Math.max(used, Math.min(1, band.threshold / band.max))
+  // 先算每一段的終點再取整數，長度相加一定等於總數。
+  const ends = [opening, used, mark, 1].map(at => Math.round(at * total))
+  // 用量再少也看得到一格。
+  if (ends[1] === 0 && total > 1) ends[1] = 1
+  ends[2] = Math.max(ends[1], ends[2])
+  const ids = ['opening', 'messages', 'free', 'buffer'] as const
+  return ids.map((id, n) => ({ id, cells: ends[n] - (ends[n - 1] ?? 0) })).filter(s => s.cells > 0)
 }

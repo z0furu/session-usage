@@ -1,0 +1,92 @@
+// 網頁和 Claude Code 面板共用的計算，兩邊才會顯示同樣的數字。不碰畫面。
+
+export const COST_KINDS = [
+  ['input', '輸入'],
+  ['cacheRead', '快取讀取'],
+  ['cacheWrite5m', '快取寫入（5 分鐘）'],
+  ['cacheWrite1h', '快取寫入（1 小時）'],
+  ['output', '輸出'],
+  ['webSearch', '網頁搜尋'],
+]
+export const EVENT_KINDS = { user: '輸入', reply: '回覆', tool: '工具', mcp: 'MCP', skill: 'skill', agent: '子代理', hook: 'hook', compact: '壓縮' }
+export const MARK_KINDS = [['compact', '壓縮'], ['agent', '子代理'], ['shell', '背景 shell']]
+const AGENT_KINDS = { main: '主代理', subagent: '子代理', subprocess: '子程序' }
+
+export const labelOf = a => (a.kind === 'main' ? '主代理' : (a.description ?? a.name ?? `${AGENT_KINDS[a.kind]} ${a.id.slice(0, 8)}`))
+
+/** 一個模型送出的 token，包含快取。 */
+export const upOf = t => t.input + t.cacheRead + t.cacheWrite5m + t.cacheWrite1h
+
+/** 目前 session，或包含 `/clear` 之前的段落。 */
+export const scopeOf = (report, isChain) =>
+  isChain
+    ? { total: report.chainTotal, official: report.chainOfficialUsd, agents: report.chainAgents, compactions: report.chainCompactions }
+    : { total: report.total, official: report.officialUsd, agents: report.agents, compactions: report.compactions }
+
+/** 總覽的數字。沒讀到或還沒載入的一律是 `null`，不能當成 0。 */
+export function summaryOf(report, activity, isChain) {
+  const { total, official, agents, compactions } = scopeOf(report, isChain)
+  const hasMain = agents.some(a => a.kind === 'main' && a.totals)
+  const live = (total && activity) || null
+  return {
+    total,
+    official,
+    agentCount: agents.length,
+    cacheRatio: total?.up > 0 ? total.tokens.cacheRead / total.up : null,
+    since: report.agents[0].sinceCompact,
+    compactions: hasMain ? compactions.length : null,
+    freed: compactions.reduce((n, c) => n + Math.max(0, c.pre - c.post), 0),
+    turns: hasMain && live ? live.turns.filter(t => t.n > 0).length : null,
+    tools: live && agents.reduce((n, a) => n + (live.counts[a.id]?.tools ?? 0), 0),
+    away: live?.away ?? null,
+  }
+}
+
+/** 數字可能不完整時的說明。 */
+export function noticesOf(report, { isChain }) {
+  const namesOf = agents => agents.map(a => a.description ?? a.name ?? a.id.slice(0, 8)).join('、')
+  const missing = report.segments.filter(s => s.isMissing).length
+  const stale = report.chainAgents.filter(a => a.isStale && a.totals)
+  const unread = report.chainAgents.filter(a => !a.totals)
+  return [
+    stale.length > 0 && `${stale.length} 個代理的紀錄讀取失敗，顯示的是上次的數字：${namesOf(stale)}`,
+    unread.length > 0 && `${unread.length} 個代理的紀錄從未讀到，合計不包含：${namesOf(unread)}`,
+    report.isPartial && '有子代理資料夾讀不到，合計可能偏低。',
+    missing > 0 && isChain && `較早的紀錄已不存在（${missing} 段），合計不包含這些段落。`,
+    report.badLines > 0 && `紀錄中有 ${report.badLines} 行無法解讀，已略過。`,
+  ].filter(Boolean)
+}
+
+/** 依派出關係排成樹。`isSettled`：這個代理和底下全部都完成，而且讀取正常，可以收合。 */
+export function treeOf(agents) {
+  const nodes = new Map(agents.map(agent => [agent.id, { agent, children: [], isSettled: false }]))
+  const roots = []
+  for (const node of nodes.values()) (nodes.get(node.agent.parentId)?.children ?? roots).push(node)
+  const settle = node => {
+    const all = node.children.map(settle)
+    node.isSettled = node.agent.status === 'done' && !node.agent.isStale && all.every(Boolean)
+    return node.isSettled
+  }
+  roots.forEach(settle)
+  return roots
+}
+
+/**
+ * 代理清單由上到下的每一列：`{ agent, children, depth }`，或收合的 `{ group, count, isOpen, depth }`。
+ * 已完成的排在最後並收合；`isOpen(group)` 為真時展開。
+ */
+export function* rowsOf(agents, isOpen, nodes = treeOf(agents), depth = 0) {
+  const settled = nodes.filter(n => n.isSettled)
+  for (const node of nodes.filter(n => !n.isSettled)) {
+    yield { agent: node.agent, children: node.children.length, depth }
+    yield* rowsOf(agents, isOpen, node.children, depth + 1)
+  }
+  if (settled.length === 0) return
+  const group = `done:${settled[0].agent.parentId}`
+  yield { group, count: settled.length, isOpen: isOpen(group), depth }
+  if (!isOpen(group)) return
+  for (const node of settled) {
+    yield { agent: node.agent, children: node.children.length, depth }
+    yield* rowsOf(agents, isOpen, node.children, depth + 1)
+  }
+}

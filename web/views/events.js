@@ -1,8 +1,7 @@
 import { card, h, table } from '../dom.js'
 import { count, time, tokens } from '../format.js'
-import { labelOf } from './agents.js'
+import { EVENT_KINDS, labelOf } from '../summary.js'
 
-const KINDS = { user: '輸入', reply: '回覆', tool: '工具', mcp: 'MCP', skill: 'skill', agent: '子代理', hook: 'hook', compact: '壓縮' }
 const FILES_SHOWN = 200
 
 /** 把最新的一頁併入已載入的事件。中間有缺漏時改用新的一頁重新開始。 */
@@ -60,8 +59,8 @@ function eventRow(e, names) {
     'li',
     { class: e.isError && 'error' },
     h('span', { class: 'muted nowrap' }, time(e.ts)),
-    h('span', { class: 'kind' }, KINDS[e.kind]),
-    h('span', { class: 'what' }, e.name !== KINDS[e.kind] && h('b', null, e.name), e.isError && ' ⚠ 失敗', e.detail && h('span', { class: 'detail' }, e.detail), h('small', null, `${names.get(e.agentId) ?? e.agentId.slice(0, 8)} · 回合 ${e.turn}`)),
+    h('span', { class: 'kind' }, EVENT_KINDS[e.kind]),
+    h('span', { class: 'what' }, e.name !== EVENT_KINDS[e.kind] && h('b', null, e.name), e.isError && ' ⚠ 失敗', e.detail && h('span', { class: 'detail' }, e.detail), h('small', null, `${names.get(e.agentId) ?? e.agentId.slice(0, 8)} · 回合 ${e.turn}`)),
     h('span', { class: 'number muted' }, size),
   )
 }
@@ -82,7 +81,7 @@ function draw(state) {
     const key = controls.contains(document.activeElement) ? document.activeElement.dataset.key : null
     controls.replaceChildren(
       h('div', { class: 'switch', role: 'group', 'aria-label': '顯示內容' }, tab('events', '動作'), tab('files', '讀過的檔案')),
-      ...(isFiles ? [] : [select('agent', '所有代理', agents.map(a => [a.id, labelOf(a)])), select('kind', '所有種類', Object.entries(KINDS))]),
+      ...(isFiles ? [] : [select('agent', '所有代理', agents.map(a => [a.id, labelOf(a)])), select('kind', '所有種類', Object.entries(EVENT_KINDS))]),
     )
     if (key) controls.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
   }

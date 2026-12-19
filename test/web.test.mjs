@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { treeOf } from '../web/views/agents.js'
+import { treeOf } from '../web/summary.js'
 import { mergePage } from '../web/views/events.js'
 import { colorsOf } from '../web/views/timeline.js'
 

@@ -1,72 +1,30 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bandOf, cellsOf, isNear, lineOf } from './band'
+import { bandOf, isNear, roomOf, segmentsOf, usedOf } from './band'
+import { once } from './once'
+import { drawPane, meter } from './pane'
+import { PANE, watch } from './usage'
 
 const band = atom({ plugin: 'session-usage', key: 'band' } as const, null)
 
-const NODE_MISSING = '找不到 Node.js 22 以上。請執行 brew install node，再按一次。'
 const COMPACT_SETTLE_MS = 1_000
-const NODE_PLACES = ['node', '/opt/homebrew/bin/node', '/usr/local/bin/node']
 
-async function stdoutOf($: EngineInterface, argv: string[]): Promise<string | undefined> {
-  const out = await $.process.run(argv, { timeoutMs: 15_000 }).catch(() => undefined)
-  return out?.stdout.trim()
-}
-
-async function isNewEnough($: EngineInterface, node: string): Promise<boolean> {
-  const major = /^v(\d+)\./.exec((await stdoutOf($, [node, '--version'])) ?? '')?.[1]
-  return Number(major) >= 22
-}
-
-// 從 Dock 開啟的桌面版，PATH 通常沒有 Homebrew，所以依序找常見位置，最後問登入 shell。
-async function findNode($: EngineInterface): Promise<string | null> {
-  for (const node of NODE_PLACES) if (await isNewEnough($, node)) return node
-  const found = (await stdoutOf($, ['/bin/zsh', '-lc', 'command -v node']))?.split('\n').at(-1)
-  return found?.startsWith('/') && (await isNewEnough($, found)) ? found : null
-}
-
-async function openPage($: EngineInterface) {
-  const node = await findNode($)
-  if (!node) {
-    $.ui.toast(NODE_MISSING, { timeoutMs: 10_000 })
-    return
-  }
-  let reason = '沒有回應'
-  try {
-    const said = JSON.parse((await stdoutOf($, [node, `${$.plugin.root}/server/launch.mjs`, await $.session.id()])) ?? '')
-    if (said.ok === true) return
-    if (typeof said.reason === 'string') reason = said.reason
-  } catch {
-    // 沒有印出可讀的結果：照「沒有回應」說明。
-  }
-  $.ui.toast(`無法開啟用量網頁：${reason}`, { timeoutMs: 10_000 })
-}
-
-let running: Promise<void> | undefined
-let isAskedAgain = false
-
-/** 同一時間只更新一次；更新途中又有變動，就在結束後再更新一次。 */
-function refresh($: EngineInterface): Promise<void> {
-  if (running) {
-    isAskedAgain = true
-    return running
-  }
-  running = (async () => {
-    do {
-      isAskedAgain = false
-      await refreshOnce($).catch(() => undefined)
-    } while (isAskedAgain)
-  })().finally(() => {
-    running = undefined
-  })
-  return running
+async function openPane($: EngineInterface) {
+  const opened = await $.ui.open({ id: PANE, title: 'Session 用量', columns: 64 })
+  if (opened.isPlaced) await watch($)
+  else $.ui.toast(`這個畫面無法顯示用量面板：${opened.reason}`, { timeoutMs: 10_000 })
 }
 
 /** 開始對話前也量得到開場內容的大小，但那時還沒有「這個 session 的用量」可看。讀不到對話時視為已開始。 */
 async function hasReply($: EngineInterface): Promise<boolean> {
   const recent = await $.session.messages({ last: 20 }).catch(() => undefined)
   return !Array.isArray(recent) || recent.some(m => m.role === 'assistant')
+}
+
+const refreshing = once()
+function refresh($: EngineInterface): Promise<void> {
+  return refreshing(() => refreshOnce($))
 }
 
 async function refreshOnce($: EngineInterface) {
@@ -118,35 +76,29 @@ export const register: Register = on => {
       return next(e)
     }
     const { Box, Button, Text } = $.ui.resolve(e)
-    const open = () => openPage($)
-    const isDesktop = e.surface !== 'terminal'
-    const colorOf = (id: string, color: string) => (id === 'free' ? 'promptBorder' : color)
-    const glyphOf = (id: string) => (id === 'free' ? '░' : id === 'threshold' ? '┃' : id === 'buffer' ? '▒' : '█')
-    const cells = cellsOf(now, isDesktop ? 100 : Math.max(20, e.props.bodyColumns - 5)).filter(c => c.cells > 0)
+    const open = () => openPane($)
+    const { percent, size } = usedOf(now)
+    const isTerminal = e.surface === 'terminal'
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={isNear(now) ? 'error' : 'promptBorder'} paddingX={1} width="100%">
-        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
+      <Box flexDirection="column" gap="xs" width="100%">
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="md" width="100%">
           <Button plain key="line" onPress={open}>
-            <Text color={isNear(now) ? 'error' : 'text'}>{lineOf(now)}</Text>
+            <Text weight="medium">Context {percent}</Text>
+            <Text dimColor>{`  ${size}`}</Text>
           </Button>
-          <Button key="open" label="開啟詳情" onPress={open} />
-        </Box>
-        <Button plain key="bar" label="Context 用量" onPress={open}>
-          {isDesktop ? (
-            <Box flexDirection="row" width="100%" height={0.5} backgroundColor="promptBorder">
-              {cells.map(c => (
-                <Box width={`${c.cells}%`} height="100%" backgroundColor={colorOf(c.id, c.color)} />
-              ))}
-            </Box>
-          ) : (
-            <Text wrap="truncate">
-              {cells.map(c => (
-                <Text color={colorOf(c.id, c.color)}>{glyphOf(c.id).repeat(c.cells)}</Text>
-              ))}
+          <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={1}>
+            <Text dimColor={!isNear(now)} color={isNear(now) ? 'error' : undefined} size="footnote" wrap="truncate-end">
+              {`${isNear(now) ? '⚠ ' : ''}${roomOf(now)}`}
             </Text>
-          )}
+            <Button key="open" label="詳情" onPress={open} />
+          </Box>
+        </Box>
+        <Button plain key="bar" label="Context 用量，按下查看詳情" onPress={open}>
+          {meter({ Box }, segmentsOf(now, 100), isTerminal)}
         </Button>
       </Box>
     )
   })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
 }

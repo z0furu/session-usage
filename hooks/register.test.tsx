@@ -25,8 +25,8 @@ const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stde
 const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
 
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
-function world(on: On, over: { run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any } = {}) {
-  const seen = { runs: [] as string[][], toasts: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
+function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any } = {}) {
+  const seen = { runs: [] as string[][], toasts: [] as string[], opened: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
   mock.env(on, { HOME: '/home/me' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -40,6 +40,10 @@ function world(on: On, over: { run?: (argv: readonly string[]) => any; usage?: (
   on('ui.toast', (_, e) => {
     seen.toasts.push(String(e.text))
     return { value: undefined } as any
+  })
+  on('ui.open', (_, e) => {
+    seen.opened.push(e.id)
+    return over.open?.() ?? { value: { isPlaced: true } }
   })
   on('process.run', (_, e) => {
     seen.runs.push([...e.argv])
@@ -55,30 +59,38 @@ const measure = ($: any) => $.session.measure({ context: { window: 1 }, rateLimi
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`${surface}：顯示 Context 用量和開啟按鈕`, async ($, on) => {
+  test(`${surface}：顯示 Context 用量、剩餘空間和詳情按鈕`, async ($, on) => {
     world(on)
     await start($)
     const ui = await $.ui.mount({ ...BAND, surface })
-    expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m · 距離自動壓縮還有 657.4k（967.0k 時觸發）')
-    expect((await ui.find({ key: 'open' }))?.text).toContain('開啟詳情')
+    expect((await ui.find({ key: 'line' }))?.text).toContain('31%')
+    expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
+    expect(await ui.find({ type: 'Text', text: /還有 657\.4k/ })).toBeTruthy()
+    expect((await ui.find({ key: 'open' }))?.text).toContain('詳情')
     expect(await ui.find({ key: 'bar' })).toBeTruthy()
     await ui.unmount()
   })
 
-  test(`${surface}：按下文字、長條或按鈕都會開啟目前的 session`, async ($, on) => {
+  test(`${surface}：按下文字、長條或按鈕都在 Claude Code 裡開啟面板，不會打開瀏覽器`, async ($, on) => {
     const seen = world(on)
     await start($)
     const ui = await $.ui.mount({ ...BAND, surface })
-    for (const key of ['line', 'bar', 'open']) {
-      seen.runs.length = 0
-      await ui.press({ key })
-      const launch = seen.runs.find(a => a.some(x => x.endsWith('/server/launch.mjs')))
-      expect(launch?.at(-1)).toBe(SID)
-    }
+    for (const key of ['line', 'bar', 'open']) await ui.press({ key })
+    expect(seen.opened).toEqual(['session-usage', 'session-usage', 'session-usage'])
+    expect(seen.runs.filter(a => !a.includes('--version') && !a.includes('--no-open'))).toEqual([])
     expect(seen.toasts).toEqual([])
     await ui.unmount()
   })
 }
+
+test('這個畫面放不下面板時說明原因', async ($, on) => {
+  const seen = world(on, { open: () => ({ value: { isPlaced: false, reason: 'no-surface' } }) })
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'open' })
+  expect(seen.toasts[0]).toContain('no-surface')
+  await ui.unmount()
+})
 
 test('沒有用量，或問卷占用位置時，不畫這一條', async ($, on) => {
   let usage: any = { deny: 'no usage' }
@@ -101,7 +113,8 @@ test('後來取得失敗時保留數字並標示未更新', async ($, on) => {
   usage = { deny: 'gone' }
   await measure($)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ key: 'line' }))?.text).toMatch(/309\.6k .* 未更新/)
+  expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k')
+  expect(await ui.find({ type: 'Text', text: /未更新/ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -123,60 +136,6 @@ test('寫入 Context 快照給網頁使用', async ($, on) => {
   const last = seen.writes.at(-1)!
   expect(last.path).toBe(`/home/me/.claude/session-usage/context/${SID}.json`)
   expect(JSON.parse(last.data).tokens).toBe(309_600)
-})
-
-test('PATH 裡沒有 node 時使用 Homebrew 的 node', async ($, on) => {
-  const seen = world(on, {
-    run: argv => (argv[0] === 'node' ? { deny: 'spawn node ENOENT' } : undefined),
-  })
-  await start($)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'open' })
-  expect(seen.runs.at(-1)?.[0]).toBe('/opt/homebrew/bin/node')
-  await ui.unmount()
-})
-
-test('node 太舊就繼續找下一個', async ($, on) => {
-  const seen = world(on, {
-    run: argv => (argv[0] === 'node' && argv[1] === '--version' ? ran('v18.20.0\n') : undefined),
-  })
-  await start($)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'open' })
-  expect(seen.runs.at(-1)?.[0]).toBe('/opt/homebrew/bin/node')
-  await ui.unmount()
-})
-
-test('由登入 shell 找到其他位置的 node', async ($, on) => {
-  const custom = '/Users/me/.nvm/versions/node/v22.1.0/bin/node'
-  const seen = world(on, {
-    run: argv => (argv[0] === '/bin/zsh' ? ran(`${custom}\n`) : argv[0] === custom ? undefined : { deny: 'ENOENT' }),
-  })
-  await start($)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'open' })
-  expect(seen.runs.at(-1)?.[0]).toBe(custom)
-  await ui.unmount()
-})
-
-test('找不到 node 時說明怎麼安裝', async ($, on) => {
-  const seen = world(on, { run: () => ({ deny: 'ENOENT' }) })
-  await start($)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'open' })
-  expect(seen.toasts).toEqual(['找不到 Node.js 22 以上。請執行 brew install node，再按一次。'])
-  await ui.unmount()
-})
-
-test('本機程式啟動失敗時顯示原因', async ($, on) => {
-  const seen = world(on, {
-    run: argv => (argv.includes('--version') ? undefined : ran('{"ok":false,"reason":"等不到本機程式回應"}\n', 1)),
-  })
-  await start($)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'open' })
-  expect(seen.toasts[0]).toContain('等不到本機程式回應')
-  await ui.unmount()
 })
 
 test('還沒有對話時不顯示也不寫快照，第一次回覆後才顯示，壓縮後仍然顯示', async ($, on) => {

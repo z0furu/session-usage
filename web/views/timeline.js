@@ -1,8 +1,8 @@
 import { card, fold, h, table } from '../dom.js'
 import { count, duration, modelName, time } from '../format.js'
+import { MARK_KINDS } from '../summary.js'
 
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
-const LANES = [['compact', '壓縮'], ['agent', '子代理'], ['shell', '背景 shell']]
 
 /** 模型 → 顏色。依整個 session 的模型順序決定，畫面切換時顏色不變。 */
 export function colorsOf(models) {
@@ -21,7 +21,7 @@ function tipOf(t, n, marks) {
     h('b', null, `${time(from)} – ${time(to)}`),
     h('span', null, `${count(bin.requests)} 個請求、${count(bin.tools)} 次工具呼叫`),
     ...Object.entries(bin.models).map(([m, c]) => h('span', null, `${modelName(m)}：${count(c)}`)),
-    ...marks.filter(m => m.bin === n).slice(0, 5).map(m => h('span', null, `${LANES.find(([kind]) => kind === m.kind)[1]}：${m.label}`)),
+    ...marks.filter(m => m.bin === n).slice(0, 5).map(m => h('span', null, `${MARK_KINDS.find(([kind]) => kind === m.kind)[1]}：${m.label}`)),
   ]
 }
 
@@ -54,7 +54,7 @@ export function render(root, state) {
     { class: 'plot' },
     bars('請求', b => b.requests, b => Object.entries(b.models).map(([m, c]) => [color(m), c])),
     bars('工具呼叫', b => b.tools, b => (b.tools > 0 ? [['var(--axis-strong)', b.tools]] : [])),
-    LANES.map(([kind, label]) => {
+    MARK_KINDS.map(([kind, label]) => {
       const list = marks.filter(m => m.kind === kind)
       return list.length > 0 && h('div', { class: 'lane' }, h('span', { class: 'label' }, `${label} ${list.length}`), h('div', { class: 'dots' }, list.map(m => h('i', { class: kind, 'data-bin': m.bin, style: { left: `${((m.bin + 0.5) / t.bins.length) * 100}%` } }))))
     }),
