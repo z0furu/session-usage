@@ -62,8 +62,19 @@ function refresh($: EngineInterface): Promise<void> {
   return running
 }
 
+/** 開始對話前也量得到開場內容的大小，但那時還沒有「這個 session 的用量」可看。讀不到對話時視為已開始。 */
+async function hasReply($: EngineInterface): Promise<boolean> {
+  const recent = await $.session.messages({ last: 20 }).catch(() => undefined)
+  return !Array.isArray(recent) || recent.some(m => m.role === 'assistant')
+}
+
 async function refreshOnce($: EngineInterface) {
   const sessionId = await $.session.id()
+  // 已經顯示過就不再檢查：壓縮後可能暫時沒有 Claude 的回覆。
+  if ((await read($, band))?.sessionId !== sessionId && !(await hasReply($))) {
+    await update($, band, () => null)
+    return
+  }
   const usage = await $.session.usage({ breakdown: 'summary' }).catch(() => undefined)
   const now = await $.clock.now()
   await update($, band, previous => bandOf(sessionId, usage, previous, now))

@@ -22,14 +22,17 @@ const BAND = {
 } as const
 const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
+const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
+
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
-function world(on: On, over: { run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string } = {}) {
+function world(on: On, over: { run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any } = {}) {
   const seen = { runs: [] as string[][], toasts: [] as string[], writes: [] as { path: string; data: string }[] }
   mock.clock(on, { now: 5 })
   mock.env(on, { HOME: '/home/me' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.id', () => ({ value: over.sid?.() ?? SID }))
+  on('session.messages', () => over.messages?.() ?? { value: [said('user'), said('assistant')] })
   on('session.usage', () => over.usage?.() ?? { value: USAGE })
   on('fs.write', (_, e) => {
     seen.writes.push({ path: e.path, data: e.text })
@@ -49,6 +52,7 @@ function world(on: On, over: { run?: (argv: readonly string[]) => any; usage?: (
   })
   return seen
 }
+const measure = ($: any) => $.session.measure({ context: { window: 1 }, rateLimits: [], changed: ['context'] })
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -96,7 +100,7 @@ test('後來取得失敗時保留數字並標示未更新', async ($, on) => {
   world(on, { usage: () => usage })
   await start($)
   usage = { deny: 'gone' }
-  await $.session.measure({ context: { window: 1 }, rateLimits: [], changed: ['context'] } as any)
+  await measure($)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ key: 'line' }))?.text).toMatch(/309\.6k .* 未更新/)
   await ui.unmount()
@@ -173,5 +177,32 @@ test('本機程式啟動失敗時顯示原因', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'open' })
   expect(seen.toasts[0]).toContain('等不到本機程式回應')
+  await ui.unmount()
+})
+
+test('還沒有對話時不顯示也不寫快照，第一次回覆後才顯示，壓縮後仍然顯示', async ($, on) => {
+  let messages: any[] = []
+  const seen = world(on, { messages: () => ({ value: messages }) })
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ key: 'line' })).toBeFalsy()
+  messages = [said('user')]
+  await measure($)
+  expect(await ui.find({ key: 'line' })).toBeFalsy()
+  expect(seen.writes.length).toBe(0)
+  messages = [said('user'), said('assistant')]
+  await measure($)
+  expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
+  messages = [said('user')]
+  await measure($)
+  expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
+  await ui.unmount()
+})
+
+test('讀不到對話內容時照常顯示', async ($, on) => {
+  world(on, { messages: () => ({ deny: 'no' }) })
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
   await ui.unmount()
 })
