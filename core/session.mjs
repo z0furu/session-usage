@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
+import { Activity, AgentLog } from './activity.mjs'
 import { findSession } from './discover.mjs'
 import { Ledger, sumTotals } from './ledger.mjs'
 import { eachOf } from './pool.mjs'
@@ -13,13 +14,13 @@ const TITLE_LENGTH = 80
 /** 一個代理的紀錄檔和累計。讀取失敗時保留上次的數字。 */
 class AgentReader {
   ledger = new Ledger()
+  log = new AgentLog()
   meta = {}
-  /** 這個代理呼叫過的工具 ID，用來判斷子代理是誰派出的。 */
-  toolUseIds = new Set()
   titles = {}
   cwd = null
   hasRead = false
   isStale = false
+  #isMoved = false
 
   constructor(id, kind, path) {
     this.id = id
@@ -29,7 +30,9 @@ class AgentReader {
 
   /** 檔案搬到別處時換新路徑。請求以 ID 去除重複，所以重讀不會重複計算，也不會歸零。 */
   moveTo(path) {
-    if (path !== this.tail.path) this.tail = new Tail(path)
+    if (path === this.tail.path) return
+    this.tail = new Tail(path)
+    this.#isMoved = true
   }
 
   async poll() {
@@ -37,15 +40,18 @@ class AgentReader {
     this.isStale = result.status === 'stale'
     if (result.status !== 'ok') return result
     if (result.wasReset) this.#forget()
+    if (this.#isMoved) this.log.reset()
+    this.#isMoved = false
     this.hasRead = true
     this.ledger.add(result.rows)
+    this.log.add(result.rows)
     for (const row of result.rows) this.#note(row)
     return result
   }
 
   #forget() {
     this.ledger.reset()
-    this.toolUseIds.clear()
+    this.log.reset()
     this.titles = {}
   }
 
@@ -54,9 +60,6 @@ class AgentReader {
     if (row.type === 'custom-title') this.titles.custom = row.customTitle
     else if (row.type === 'ai-title') this.titles.ai = row.aiTitle
     else if (row.type === 'user') this.titles.first ??= promptText(row)
-    else if (row.type === 'assistant' && Array.isArray(row.message?.content)) {
-      for (const block of row.message.content) if (block?.type === 'tool_use') this.toolUseIds.add(block.id)
-    }
   }
 
   async readMeta() {
@@ -167,7 +170,7 @@ class Segment {
   *agents(parentId = null) {
     yield { reader: this.main, parentId }
     const parentOf = new Map()
-    for (const agent of [this.main, ...this.subagents.values()]) for (const id of agent.toolUseIds) parentOf.set(id, agent.id)
+    for (const agent of [this.main, ...this.subagents.values()]) for (const id of agent.log.calls.keys()) parentOf.set(id, agent.id)
     for (const agent of this.subagents.values()) {
       const parent = parentOf.get(agent.meta.toolUseId)
       yield { reader: agent, parentId: parent && parent !== agent.id ? parent : this.sid }
@@ -179,6 +182,7 @@ class Segment {
 /** 讀取一個 session（含 `/clear` 之前的段落），每次 `refresh()` 只處理新增的內容。 */
 export class SessionReader {
   #segments = new Map()
+  #chain = []
   #running = null
 
   constructor(configDir, sid, links) {
@@ -200,7 +204,14 @@ export class SessionReader {
       if (!this.#segments.has(sid)) this.#segments.set(sid, new Segment(this.configDir, sid, 'main'))
       await this.#segments.get(sid).refresh(this.links, seen)
     }
-    return this.#report(chain.map(sid => this.#segments.get(sid)))
+    this.#chain = chain.map(sid => this.#segments.get(sid))
+    return this.#report(this.#chain)
+  }
+
+  /** 上次 `refresh()` 讀到的活動紀錄；`isChain` 時包含 `/clear` 之前的段落。 */
+  activity(isChain) {
+    const agents = (isChain ? this.#chain : this.#chain.slice(-1)).flatMap(s => [...s.agents()])
+    return new Activity(agents.map(({ reader: r, parentId }) => ({ id: r.id, kind: r.kind, parentId, toolUseId: r.meta.toolUseId ?? null, log: r.log, ledger: r.ledger })))
   }
 
   #report(segments) {

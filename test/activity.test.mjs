@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import { appendFile, mkdir, rename } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+
+import { Activity, AgentLog, estimate } from '../core/activity.mjs'
+import { Links } from '../core/discover.mjs'
+import { Ledger } from '../core/ledger.mjs'
+import { SessionReader } from '../core/session.mjs'
+import { assistant, lines, sid, tempConfig, writeAgent, writeSession } from './helpers.mjs'
+
+let serial = 0
+const at = minutes => new Date(Date.UTC(2026, 11, 19) + minutes * 60_000).toISOString()
+const uuid = () => `u${serial++}`
+const say = (minutes, text, more) => ({ type: 'user', uuid: uuid(), timestamp: at(minutes), turnOrigin: 'human', message: { role: 'user', content: text }, ...more })
+const ask = (minutes, id, content = [{ type: 'text', text: '好' }], more) => assistant({ id, ts: at(minutes), uuid: uuid(), content, ...more })
+const call = (id, name, input = {}) => ({ type: 'tool_use', id, name, input })
+const result = (minutes, id, content, more) => ({ type: 'user', uuid: uuid(), timestamp: at(minutes), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(more?.is_error && { is_error: true }) }] }, ...more })
+const notice = (task, tool, status, report) => `<task-notification>\n<task-id>${task}</task-id>\n<tool-use-id>${tool}</tool-use-id>\n<status>${status}</status>\n<summary>s</summary>\n${report ? `<result>${report}</result>\n` : ''}</task-notification>`
+const queued = (minutes, prompt, commandMode = 'prompt') => ({ type: 'attachment', uuid: uuid(), timestamp: at(minutes), attachment: { type: 'queued_command', prompt, commandMode, origin: { kind: commandMode === 'prompt' ? 'human' : 'task-notification' } } })
+
+function agent(id, rows, more) {
+  const it = { id, kind: 'main', parentId: null, log: new AgentLog(), ledger: new Ledger(), toolUseId: null, ...more }
+  it.log.add(rows)
+  it.ledger.add(rows)
+  return it
+}
+const of = rows => new Activity([agent('m', rows)])
+
+test('只有一般輸入和排程會開啟新回合', () => {
+  const turns = of([
+    ask(0, 'before'),
+    say(1, '第一題'), ask(1.1, 'a', [call('t', 'Bash', { command: 'ls' })]), result(1.2, 't', 'x'),
+    say(1.3, '補充', { isMeta: true, turnOrigin: undefined }),
+    say(1.4, notice('x', 'y', 'completed'), { turnOrigin: 'task_notification' }),
+    say(1.5, '外掛', { turnOrigin: 'system' }), say(1.6, '<system-reminder>r</system-reminder>', { turnOrigin: 'host_synthetic' }),
+    say(1.7, '摘要', { isCompactSummary: true }), queued(1.8, '插話'), ask(2, 'b'),
+    say(3, '<command-name>/review</command-name>\n<command-args>main</command-args>'), ask(4, 'c'),
+    say(5, '<scheduled-task name="早報">跑</scheduled-task>', { turnOrigin: 'scheduled' }),
+  ]).turns()
+  assert.deepEqual(turns.map(t => [t.n, t.text, t.requests, t.tools]), [[0, null, 1, 0], [1, '第一題', 2, 1], [2, '/review main', 1, 0], [3, '排程：早報', 0, 0]])
+  assert.equal(turns[1].up, 222)
+})
+
+test('無人介入時間的中位數與最長，插話會結束一段', () => {
+  const away = of([
+    say(0, 'a'), ask(1, '1'),
+    say(100, 'b'), ask(103, '2'),
+    say(200, 'c'), ask(204, '3'), queued(205, '插話'), ask(215, '4'),
+    say(300, 'd'),
+  ]).away()
+  assert.deepEqual(away, { medianMs: 3.5 * 60_000, longestMs: 10 * 60_000, count: 4 })
+  assert.deepEqual(of([say(0, 'a'), ask(1, '1'), say(10, 'b'), ask(13, '2'), say(20, 'c'), ask(30, '3')]).away(), { medianMs: 180_000, longestMs: 600_000, count: 3 })
+  assert.deepEqual(of([]).away(), { medianMs: null, longestMs: null, count: 0 })
+})
+
+test('回答提問也算有人介入', () => {
+  const away = of([say(0, 'a'), ask(2, '1', [call('q', 'AskUserQuestion')]), result(60, 'q', '選 A'), ask(61, '2')]).away()
+  assert.equal(away.longestMs, 120_000)
+})
+
+test('工具、MCP、skill、子代理分開統計', () => {
+  const activity = of([
+    ask(0, 'a', [call('1', 'mcp__github__list_issues', { q: 'x' }), call('2', 'Skill', { skill: 'pdf' }), call('3', 'Agent', { subagent_type: 'Explore', description: '找檔案', prompt: 'p' }), call('4', 'Bash', { command: 'ls -la' })]),
+    result(0, '1', 'x'.repeat(400)), result(0, '4', 'no', { is_error: true }),
+    { ...say(0, [{ type: 'text', text: 'y'.repeat(800) }], { isMeta: true, turnOrigin: undefined }), sourceToolUseID: '2' },
+  ])
+  const kinds = activity.events({}).items.map(e => [e.kind, e.name, e.detail, e.isError]).reverse()
+  assert.deepEqual(kinds, [['mcp', 'github · list_issues', 'x', false], ['skill', 'pdf', '', false], ['agent', 'Explore', '找檔案', false], ['tool', 'Bash', 'ls -la', true]])
+  const usage = activity.usage()
+  assert.deepEqual(usage.mcp.map(u => [u.name, u.count, u.result]), [['github', 1, 100]])
+  assert.deepEqual(usage.skills.map(u => [u.name, u.count, u.result]), [['pdf', 1, 200]])
+  assert.deepEqual(usage.tools.map(u => [u.name, u.count, u.errors]).sort(), [['Agent', 1, 0], ['Bash', 1, 1]])
+})
+
+test('重複出現的紀錄只算一次', () => {
+  const row = ask(0, 'a', [call('1', 'Bash', { command: 'ls' })])
+  const copy = { ...row, uuid: uuid() }
+  const activity = of([row, row, copy, result(0, '1', 'abcd'), result(0, '1', 'abcd')])
+  assert.equal(activity.events({}).total, 1)
+  assert.deepEqual(activity.usage().tools.map(u => [u.count, u.result]), [[1, 1]])
+})
+
+test('token 估計：中日韓每字 1，其他 4 字元 1，圖片 3,000', () => {
+  assert.equal(estimate('中文字abcd'), 4)
+  const activity = of([ask(0, 'a', [call('1', 'Read', { file_path: '/a.png' })]), result(0, '1', [{ type: 'image', source: {} }, { type: 'text', text: 'abcd' }])])
+  assert.equal(activity.usage().tools[0].result, 3001)
+})
+
+test('事件分頁沒有重複或遺漏，換頁途中新增也一樣', () => {
+  const rows = Array.from({ length: 500 }, (_, i) => ask(i % 50, `r${i}`, [call(`t${i}`, 'Bash', { command: `${i}` })]))
+  const main = agent('m', rows)
+  const activity = () => new Activity([main])
+  const first = activity().events({ limit: 200 })
+  main.log.add([ask(60, 'new', [call('tn', 'Bash', { command: 'new' })])])
+  const second = activity().events({ limit: 200, before: first.nextBefore })
+  const third = activity().events({ limit: 200, before: second.nextBefore })
+  const keys = [...first.items, ...second.items, ...third.items].map(e => e.key)
+  assert.deepEqual([first.total, keys.length, new Set(keys).size, third.nextBefore], [500, 500, 500, null])
+  assert.equal(activity().events({ before: 'garbage' }).items.length, 200)
+})
+
+test('事件可依代理和種類篩選，並標示屬於哪個回合', () => {
+  const activity = new Activity([
+    agent('m', [say(0, '問'), ask(1, 'a'), say(10, '再問'), ask(11, 'b', [call('1', 'Bash')])]),
+    agent('s', [ask(2, 'c'), ask(12, 'd')], { kind: 'subagent', parentId: 'm' }),
+  ])
+  assert.deepEqual(activity.events({ agent: 's' }).items.map(e => [e.agentId, e.turn]), [['s', 2], ['s', 1]])
+  assert.deepEqual(activity.events({ kind: 'tool' }).items.map(e => e.name), ['Bash'])
+  assert.equal(activity.events({ kind: 'user' }).total, 2)
+  assert.equal(activity.turns()[1].requests, 2)
+})
+
+test('內容最多 200 字，請求用量只標在第一個事件上', () => {
+  const { items } = of([ask(0, 'a', [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'x'.repeat(999) }, call('1', 'Bash')])]).events({})
+  assert.deepEqual(items.map(e => [e.kind, e.up, e.down]), [['tool', null, null], ['reply', 111, 1000]])
+  assert.equal(items[1].detail.length, 200)
+})
+
+test('背景 shell 從啟動到結束通知，沒有通知時是執行中', () => {
+  const start = (n, id) => [ask(n, `r${id}`, [call(`t${id}`, 'Bash', { command: `run ${id}` })]), result(n, `t${id}`, 'ok', { toolUseResult: { backgroundTaskId: id } })]
+  const shells = of([
+    ...start(0, 'A'), ...start(1, 'B'), ...start(2, 'C'), ...start(3, 'D'),
+    queued(5, notice('A', 'tA', 'completed'), 'task-notification'), say(6, notice('B', 'tB', 'failed'), { turnOrigin: 'task_notification' }),
+    ask(7, 'k', [call('kill', 'TaskStop', { task_id: 'D' })]), result(8, 'kill', 'ok'),
+  ]).shells()
+  assert.deepEqual(shells.map(s => [s.command, s.status, s.endTs]), [['run A', 'completed', at(5)], ['run B', 'failed', at(6)], ['run C', 'running', null], ['run D', 'killed', at(8)]])
+})
+
+test('時間軸的請求數相加等於總數，壓縮與子代理在正確的時間段', () => {
+  const boundary = { type: 'system', subtype: 'compact_boundary', uuid: 'c', timestamp: at(50), compactMetadata: { trigger: 'auto', preTokens: 5, postTokens: 1 } }
+  const activity = new Activity([
+    agent('m', [ask(0, 'a'), ask(10, 'b', [call('1', 'Bash')]), boundary, ask(100, 'c')]),
+    agent('s', [ask(75, 'd'), ask(80, 'e')], { kind: 'subagent', parentId: 'm' }),
+  ])
+  const t = activity.timeline(10)
+  assert.equal(t.bins.length, 10)
+  assert.deepEqual(t.bins.map(b => b.requests), [1, 1, 0, 0, 0, 0, 0, 1, 1, 1])
+  assert.equal(t.bins.reduce((n, b) => n + b.tools, 0), 1)
+  assert.deepEqual([t.start, t.end], [at(0), at(100)])
+  assert.deepEqual(t.marks.map(m => [m.kind, m.bin]), [['compact', 5], ['agent', 7]])
+  assert.deepEqual(t.bins[0].models, { 'claude-opus-5-5': 1 })
+  assert.equal(new Activity([]).timeline(10), null)
+  assert.equal(of([ask(0, 'a')]).timeline(10).bins[0].requests, 1)
+})
+
+test('派工與回報大小：同步取工具結果，非同步取完成通知', () => {
+  const handoffs = new Activity([
+    agent('m', [
+      ask(0, 'a', [call('t1', 'Agent', { prompt: 'x'.repeat(40) }), call('t2', 'Agent', { prompt: 'x'.repeat(80) }), call('t3', 'Agent', { prompt: 'x'.repeat(4) })]),
+      result(1, 't1', 'y'.repeat(400), { toolUseResult: { agentId: 's1', status: 'completed' } }),
+      result(1, 't2', 'launched '.repeat(50), { toolUseResult: { agentId: 's2', isAsync: true, status: 'async_launched' } }),
+      result(1, 't3', 'launched', { toolUseResult: { agentId: 's3', isAsync: true, status: 'async_launched' } }),
+      queued(9, notice('s2', 't2', 'completed', 'z'.repeat(800)), 'task-notification'),
+    ]),
+    agent('s1', [], { kind: 'subagent', toolUseId: 't1' }), agent('s2', [], { kind: 'subagent', toolUseId: 't2' }), agent('s3', [], { kind: 'subagent', toolUseId: 't3' }),
+  ]).handoffs()
+  assert.deepEqual(handoffs, { s1: { dispatch: 10, report: 100 }, s2: { dispatch: 20, report: 200 }, s3: { dispatch: 1, report: null } })
+})
+
+test('子代理用 SubagentHandback 回報時，採用它交回的內容', () => {
+  const handoffs = new Activity([
+    agent('m', [ask(0, 'a', [call('t1', 'Agent', { prompt: 'abcd' })]), queued(9, notice('s1', 't1', 'completed', '已交回'), 'task-notification')]),
+    agent('s1', [ask(1, 'b', [call('h1', 'SubagentHandback', { message: 'x'.repeat(400) })]), ask(2, 'c', [call('h2', 'SubagentHandback', { message: 'x'.repeat(40) })])], { kind: 'subagent', toolUseId: 't1' }),
+  ]).handoffs()
+  assert.deepEqual(handoffs, { s1: { dispatch: 1, report: 110 } })
+})
+
+test('超過 15 分鐘沒有任何請求就算閒置，不計入執行時間', () => {
+  const main = [say(0, 'a'), ask(5, '1'), say(600, notice('x', 'y', 'completed'), { turnOrigin: 'task_notification' }), ask(600.1, '2'), ask(614, '3')]
+  const child = agent('p', [ask(6, 'p1'), ask(599.9, 'p2')], { kind: 'subprocess', parentId: 'm' })
+  const away = new Activity([agent('m', main), child]).away()
+  assert.deepEqual(away, { medianMs: 10.05 * 60_000, longestMs: 14.1 * 60_000, count: 2 })
+})
+
+test('同一個檔案讀兩次會合併，列出行數範圍', () => {
+  const read = (id, input) => [ask(0, id, [call(id, 'Read', input)]), result(1, id, 'abcd')]
+  const files = of([...read('1', { file_path: '/a' }), ...read('2', { file_path: '/a', offset: 10, limit: 5 }), ...read('3', { file_path: '/b', offset: 3 })]).files()
+  assert.deepEqual(files.map(f => [f.path, f.count, f.ranges, f.tokens]), [['/a', 2, ['全部', '10–14'], 2], ['/b', 1, ['3 起'], 1]])
+})
+
+test('看不懂的紀錄不會造成錯誤', () => {
+  const activity = of([{}, { type: 'user' }, { type: 'user', message: { content: 5 } }, { type: 'attachment' }, { type: 'attachment', attachment: { type: 'queued_command' } }, { type: 'assistant', message: { content: [null, { type: 'tool_use' }, { type: 'tool_use', id: 'x', name: 'Read' }] } }, { type: 'system', subtype: 'compact_boundary' }])
+  activity.turns(); activity.shells(); activity.files(); activity.usage(); activity.timeline(5); activity.away()
+  assert.equal(activity.events({}).total, 1)
+})
+
+test('session 搬移後事件不重複，含 /clear 之前時也包含較早的段落', async t => {
+  const config = await tempConfig(t)
+  const [A, B] = [sid(1), sid(2)]
+  await writeSession(config, 'p', A, [say(0, '舊'), ask(1, 'a')])
+  const path = await writeSession(config, 'p', B, [{ type: 'derived-from', v: 1, sessionId: B, sessions: [{ id: A, via: 'clear' }] }, say(5, '新'), ask(6, 'b')])
+  await writeAgent(config, 'p', B, 'x', [ask(7, 'x')])
+  const session = new SessionReader(config, B, new Links(config))
+  await session.refresh()
+  assert.equal(session.activity(false).events({}).total, 3)
+  assert.equal(session.activity(true).events({}).total, 5)
+  const moved = join(config, 'projects', 'q', `${B}.jsonl`)
+  await mkdir(dirname(moved))
+  await rename(path, moved)
+  await appendFile(moved, lines([ask(8, 'c')]))
+  await session.refresh()
+  assert.equal(session.activity(false).events({}).total, 4)
+  assert.equal(session.activity(false).turns().length, 1)
+})

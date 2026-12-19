@@ -12,6 +12,8 @@ import { configDirOf, ownDirOf, proofOf, SESSION_ID } from './launch.mjs'
 const WEB = fileURLToPath(new URL('../web', import.meta.url))
 const IDLE_MS = 30 * 60_000
 const READER_IDLE_MS = 10 * 60_000
+const TIMELINE_BINS = 120
+const PAGE_SIZE = 200
 const STATIC = /^\/(?:views\/)?[a-z][a-z-]*\.(?:js|css|svg)$/
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 const HEADERS = {
@@ -63,6 +65,15 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
     return text
   }
 
+  const parts = {
+    activity: a => ({ turns: a.turns(), timeline: a.timeline(TIMELINE_BINS), shells: a.shells(), usage: a.usage(), away: a.away(), handoffs: a.handoffs(), counts: a.counts() }),
+    events: (a, query) => {
+      const limit = Number.parseInt(query.get('limit'), 10)
+      return a.events({ agent: query.get('agent'), kind: query.get('kind'), before: query.get('before'), limit: limit > 0 ? Math.min(limit, PAGE_SIZE) : PAGE_SIZE })
+    },
+    files: a => ({ files: a.files() }),
+  }
+
   const routes = {
     'GET health': () => ({ app: 'session-meter', version, pid: process.pid }),
     'POST stop': () => {
@@ -70,8 +81,14 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
       return { ok: true }
     },
     'GET session': async (url, rest) => {
-      const sid = requireSid(rest)
-      const report = await readers.get(sid).refresh()
+      const [id, part] = rest.split('/', 2)
+      const sid = requireSid(id)
+      const reader = readers.get(sid)
+      const report = await reader.refresh()
+      if (part !== undefined) {
+        if (!Object.hasOwn(parts, part)) throw new HttpError(404, 'not found')
+        return parts[part](reader.activity(url.searchParams.get('chain') === '1'), url.searchParams)
+      }
       const band = await readFile(join(own, 'context', `${sid}.json`), 'utf8').then(JSON.parse).catch(() => null)
       const rev = createHash('sha256').update(JSON.stringify([report, band])).digest('base64url').slice(0, 16)
       return url.searchParams.get('rev') === rev ? null : { rev, report, band }

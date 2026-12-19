@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { ensureServer, versionOf } from '../server/launch.mjs'
 import { startServer } from '../server/main.mjs'
-import { assistant, sid, tempConfig, writeSession } from './helpers.mjs'
+import { assistant, sid, tempConfig, user, writeSession } from './helpers.mjs'
 
 const S = sid(1)
 
@@ -158,4 +158,22 @@ test('網頁本身不含任何 session 資料', async t => {
   assert.equal(page.status, 200)
   assert.match(page.headers['content-type'], /^text\/html/)
   assert.equal(page.body, await readFile(new URL('../web/index.html', import.meta.url), 'utf8'))
+})
+
+test('活動、事件和檔案都能查詢，參數不合理時採用預設值', async t => {
+  const { configDir, get } = await serve(t)
+  const content = [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: '/a' } }]
+  await writeSession(configDir, 'p', S, [user({ text: '問題' }), assistant({ id: 'a', content, ts: '2026-12-19T00:00:01.000Z' })])
+  const activity = (await get(`/api/session/${S}/activity?chain=1`)).json()
+  assert.deepEqual(Object.keys(activity).sort(), ['away', 'counts', 'handoffs', 'shells', 'timeline', 'turns', 'usage'])
+  assert.deepEqual([activity.turns.length, activity.timeline.bins.length, activity.counts[S].tools], [1, 120, 1])
+  for (const query of ['', '?limit=-5&before=x&agent=', '?limit=abc', '?limit=99999']) {
+    assert.equal((await get(`/api/session/${S}/events${query}`)).json().items.length, 2, query)
+  }
+  assert.equal((await get(`/api/session/${S}/events?limit=1`)).json().items.length, 1)
+  assert.equal((await get(`/api/session/${S}/events?kind=tool`)).json().total, 1)
+  assert.equal((await get(`/api/session/${S}/files`)).json().files[0].path, '/a')
+  assert.equal((await get(`/api/session/${S}/nope`)).status, 404)
+  assert.equal((await get('/api/session/x/events')).status, 400)
+  assert.equal((await get(`/api/session/${S}/events`, { authorization: '' })).status, 401)
 })
