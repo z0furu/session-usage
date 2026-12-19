@@ -1,51 +1,144 @@
-// 本機程式：只接受這台電腦的連線，提供用量網頁。由 launch.mjs 啟動。
-import { randomBytes } from 'node:crypto'
+// 本機程式：只接受這台電腦的連線，提供用量網頁和 API。由 launch.mjs 啟動。
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { Links } from '../core/discover.mjs'
+import { SessionReader } from '../core/session.mjs'
 import { configDirOf, ownDirOf, proofOf, SESSION_ID } from './launch.mjs'
 
-const PAGE = `<!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>session-meter</title></head>
-<body><h1>session-meter</h1><p>連線成功。這個 session 的 ID：</p><p>SESSION</p></body></html>`
+const WEB = fileURLToPath(new URL('../web', import.meta.url))
+const IDLE_MS = 30 * 60_000
+const READER_IDLE_MS = 10 * 60_000
+const STATIC = /^\/(?:views\/)?[a-z][a-z-]*\.(?:js|css|svg)$/
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+const HEADERS = {
+  'content-security-policy': "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+}
 
-export async function startServer({ configDir, version }) {
+const isSame = (a, b) => {
+  const [x, y] = [Buffer.from(a ?? ''), Buffer.from(b)]
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** 每個 session 共用一個讀取器；一段時間沒人查詢就釋放。 */
+class Readers {
+  #readers = new Map()
+
+  constructor(configDir) {
+    this.configDir = configDir
+    this.links = new Links(configDir)
+  }
+
+  get(sid) {
+    const now = Date.now()
+    for (const [id, r] of this.#readers) if (id !== sid && now - r.usedAt > READER_IDLE_MS) this.#readers.delete(id)
+    const known = this.#readers.get(sid) ?? { reader: new SessionReader(this.configDir, sid, this.links) }
+    known.usedAt = now
+    this.#readers.set(sid, known)
+    return known.reader
+  }
+}
+
+export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
   const token = randomBytes(32).toString('base64url')
   const own = ownDirOf(configDir)
   const file = join(own, 'server.json')
-  const server = createServer((req, res) => {
-    const send = (status, type, body) => res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }).end(body)
-    const json = (status, body) => send(status, 'application/json; charset=utf-8', JSON.stringify(body))
-    const { port } = server.address()
-    if (req.headers.host !== `127.0.0.1:${port}`) return json(403, { error: 'host' })
-    const url = new URL(req.url, `http://127.0.0.1:${port}`)
-    if (url.pathname === '/hello') return json(200, { proof: proofOf(token, url.searchParams.get('n') ?? '') })
-    if (url.pathname.startsWith('/api/')) {
-      if (req.headers.authorization !== `Bearer ${token}`) return json(401, { error: 'token' })
-      if (url.pathname === '/api/stop' && req.method === 'POST') {
-        json(200, { ok: true })
-        return void close()
-      }
-      return json(404, { error: 'not found' })
+  const readers = new Readers(configDir)
+
+  const requireSid = text => {
+    if (!SESSION_ID.test(text)) throw new HttpError(400, 'session ID 格式不正確')
+    return text
+  }
+
+  const routes = {
+    'GET health': () => ({ app: 'session-meter', version, pid: process.pid }),
+    'POST stop': () => {
+      setImmediate(close)
+      return { ok: true }
+    },
+    'GET session': async (url, rest) => {
+      const sid = requireSid(rest)
+      const report = await readers.get(sid).refresh()
+      const band = await readFile(join(own, 'context', `${sid}.json`), 'utf8').then(JSON.parse).catch(() => null)
+      const rev = createHash('sha256').update(JSON.stringify([report, band])).digest('base64url').slice(0, 16)
+      return url.searchParams.get('rev') === rev ? null : { rev, report, band }
+    },
+  }
+
+  /** 回傳 `{ status, type, body }`；不合格的請求丟出 `HttpError`。 */
+  async function answer(req) {
+    const self = `127.0.0.1:${server.address().port}`
+    if (req.headers.host !== self) throw new HttpError(403, 'host')
+    if (req.headers.origin !== undefined && req.headers.origin !== `http://${self}`) throw new HttpError(403, 'origin')
+    // 不用 new URL(req.url, …) 直接解析，`//host/path` 才不會被當成別的主機。
+    const [path, query = ''] = req.url.split('?', 2)
+    const url = { searchParams: new URLSearchParams(query) }
+    const ok = (type, body) => ({ status: 200, type, body })
+
+    const [, name, rest] = /^\/api\/([a-z]+)(?:\/(.*))?$/.exec(path) ?? []
+    if (path.startsWith('/api/')) {
+      if (!isSame(req.headers.authorization, `Bearer ${token}`)) throw new HttpError(401, 'token')
+      const route = routes[`${req.method} ${name}`]
+      if (!route) throw Object.keys(routes).some(r => r.split(' ')[1] === name) ? new HttpError(405, 'method') : new HttpError(404, 'not found')
+      const body = await route(url, rest ?? '')
+      return body === null ? { status: 304 } : ok('application/json', JSON.stringify(body))
     }
-    const sessionId = /^\/s\/([^/]+)$/.exec(url.pathname)?.[1]
-    if (!sessionId || !SESSION_ID.test(sessionId)) return json(404, { error: 'not found' })
-    send(200, 'text/html; charset=utf-8', PAGE.replace('SESSION', sessionId))
+    if (req.method !== 'GET') throw new HttpError(405, 'method')
+    if (path === '/hello') return ok('application/json', JSON.stringify({ proof: proofOf(token, url.searchParams.get('n') ?? '') }))
+    if (path.startsWith('/s/')) {
+      requireSid(path.slice(3))
+      return ok(TYPES['.html'], await readFile(join(WEB, 'index.html')))
+    }
+    if (!STATIC.test(path)) throw new HttpError(404, 'not found')
+    return ok(TYPES[extname(path)], await readFile(join(WEB, path)).catch(() => Promise.reject(new HttpError(404, 'not found'))))
+  }
+
+  const server = createServer(async (req, res) => {
+    idle.refresh()
+    const send = ({ status, type = 'application/json', body }) => {
+      res.writeHead(status, { ...HEADERS, ...(body !== undefined && { 'content-type': `${type}; charset=utf-8` }) }).end(body)
+    }
+    try {
+      send(await answer(req))
+    } catch (error) {
+      if (!(error instanceof HttpError)) console.error(error)
+      send({ status: error.status ?? 500, body: JSON.stringify({ error: error.message }) })
+    }
   })
+
+  const closed = new Promise(resolve => server.once('close', resolve))
   async function close() {
+    if (!server.listening) return closed
+    clearTimeout(idle)
+    const isMine = await readFile(file, 'utf8').then(s => JSON.parse(s).token === token).catch(() => false)
+    if (isMine) await rm(file, { force: true })
     server.close()
     server.closeIdleConnections()
-    const mine = await readFile(file, 'utf8').then(s => JSON.parse(s).pid === process.pid, () => false)
-    if (mine) await rm(file, { force: true })
+    setTimeout(() => server.closeAllConnections(), 200).unref()
+    return closed
   }
+  const idle = setTimeout(close, idleMs)
+
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+  const { port, address } = server.address()
   await mkdir(own, { recursive: true, mode: 0o700 })
-  const info = { port: server.address().port, token, pid: process.pid, version }
+  const info = { port, token, pid: process.pid, version }
   await writeFile(`${file}.${process.pid}`, JSON.stringify(info), { mode: 0o600 })
   await rename(`${file}.${process.pid}`, file)
-  return { ...info, close }
+  return { ...info, address, close, closed }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await startServer({ configDir: configDirOf(), version: process.argv[2] ?? '0' })

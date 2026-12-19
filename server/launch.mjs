@@ -1,9 +1,9 @@
 // 啟動或重用本機程式，並打開指定 session 的網頁。
 // 用法：node server/launch.mjs [--no-open] <session ID>，標準輸出一行 JSON。
 import { execFile, spawn } from 'node:child_process'
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
-import { mkdir, open, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const MAIN = fileURLToPath(new URL('./main.mjs', import.meta.url))
-const MANIFEST = new URL('../.claude-plugin/plugin.json', import.meta.url)
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const START_MS = 8000
 const LOCK_STALE_MS = 15_000
 
@@ -19,6 +19,19 @@ export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const configDirOf = (env = process.env) => env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 export const ownDirOf = configDir => join(configDir, 'session-meter')
 export const proofOf = (token, nonce) => createHmac('sha256', token).update(nonce).digest('hex')
+
+/** 版本號加上程式檔的指紋：只更新程式、沒改版本號時，也會換成新的本機程式。 */
+export async function versionOf(root) {
+  const { version } = JSON.parse(await readFile(join(root, '.claude-plugin', 'plugin.json'), 'utf8'))
+  const hash = createHash('sha256')
+  for (const dir of ['core', 'server']) {
+    for (const name of (await readdir(join(root, dir))).sort()) {
+      const { size, mtimeMs } = await stat(join(root, dir, name))
+      hash.update(`${dir}/${name} ${size} ${mtimeMs}\n`)
+    }
+  }
+  return `${version}+${hash.digest('hex').slice(0, 12)}`
+}
 
 async function savedServer(configDir) {
   try {
@@ -107,8 +120,7 @@ export async function ensureServer({ configDir, version }) {
 async function command(args) {
   const sessionId = args.at(-1) ?? ''
   if (!SESSION_ID.test(sessionId)) throw new Error('session ID 格式不正確')
-  const { version } = JSON.parse(await readFile(MANIFEST, 'utf8'))
-  const { port, token } = await ensureServer({ configDir: configDirOf(), version })
+  const { port, token } = await ensureServer({ configDir: configDirOf(), version: await versionOf(ROOT) })
   const url = `http://127.0.0.1:${port}/s/${sessionId}#t=${token}`
   if (!args.includes('--no-open')) await promisify(execFile)('/usr/bin/open', [url])
   return url
