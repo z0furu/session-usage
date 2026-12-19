@@ -9,6 +9,9 @@
   --axis: #c2c2c2;
   --series-1: #257de0;
   --series-2: #f47230;
+  --series-3: #00b894;
+  --series-other: #8a8a8a;
+  --axis-strong: #8f9bab;
   --good: #006c10;
   --bad: #c22f30;
   --notice: #fff4dc;
@@ -24,6 +27,9 @@
     --axis: #474747;
     --series-1: #338ced;
     --series-2: #e76624;
+    --series-3: #00a888;
+    --series-other: #7d7d7d;
+    --axis-strong: #75808f;
     --good: #53c556;
     --bad: #ff8080;
     --notice: #3a2f12;
@@ -54,8 +60,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .card, .tiles, .context { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .card { padding: 20px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; overflow: hidden; }
-.tile { box-shadow: 0 0 0 1px var(--line); padding: 16px 20px; display: flex; flex-direction: column; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1px; overflow: hidden; }
+.tile { box-shadow: 0 0 0 1px var(--line); padding: 16px; display: flex; flex-direction: column; }
 .label, .note { color: var(--muted); font-size: 12px; }
 .label { font-size: 13px; }
 .tile strong { font-size: 26px; line-height: 1.35; font-weight: 600; }
@@ -91,6 +97,42 @@ tfoot > tr > * { border-top: 1px solid var(--axis); border-bottom: 0; font-weigh
 .status.running { color: var(--series-1); }
 .status.stale { color: var(--bad); }
 
+#usage table { table-layout: fixed; }
+#usage th:first-child { width: 44%; }
+h3 { margin: 20px 0 4px; font-size: 13px; }
+.nowrap { white-space: nowrap; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+.plot { position: relative; margin-top: 16px; display: grid; gap: 14px; }
+.chart { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+.columns { grid-column: 1 / -1; display: flex; gap: 2px; height: 96px; border-bottom: 1px solid var(--axis); }
+.chart + .chart .columns { height: 56px; }
+.columns span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column-reverse; gap: 1px; }
+.columns span:hover { background: var(--track); }
+.columns i { display: block; min-height: 2px; }
+.columns i:last-child { border-radius: 3px 3px 0 0; }
+.lane { display: grid; gap: 2px; }
+.dots { position: relative; height: 14px; border-radius: 7px; background: var(--track); }
+.dots i { position: absolute; top: 3px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
+.dots .compact { border-radius: 1px; width: 4px; margin-left: -2px; }
+.axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.tip { position: absolute; z-index: 1; max-width: 300px; padding: 8px 10px; display: grid; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); font-size: 12px; pointer-events: none; }
+.tip[hidden] { display: none; }
+.tip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+select { font: inherit; color: inherit; max-width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.scroll { max-height: 600px; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.events { margin: 0; padding: 0; list-style: none; }
+.events li { display: grid; grid-template-columns: 92px 56px minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 4px; border-top: 1px solid var(--line); }
+.events li:first-child { border-top: 0; }
+.kind { color: var(--muted); }
+.what { display: grid; overflow-wrap: anywhere; }
+.what b { font-weight: 500; }
+.detail { color: var(--muted); }
+.error b { color: var(--bad); }
+.more { display: block; width: 100%; padding: 12px; color: var(--muted); }
+
 @media (max-width: 720px) {
   main { padding: 20px 14px 48px; gap: 14px; }
   .tiles { grid-template-columns: 1fr 1fr; }
@@ -108,4 +150,7 @@ tfoot > tr > * { border-top: 1px solid var(--axis); border-bottom: 0; font-weigh
   table .number { text-align: left; }
   td:empty { display: none; }
   td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+  .columns { gap: 1px; }
+  .events li { grid-template-columns: auto 1fr auto; }
+  .what { grid-column: 1 / -1; grid-row: 2; }
 }

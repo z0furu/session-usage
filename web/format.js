@@ -15,6 +15,13 @@ export function usd(n) {
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+/** 一份累計的費用。有未計價的請求時加上「＋」，全部未計價時不顯示金額。 */
+export function cost(totals) {
+  if (isNone(totals)) return NONE
+  if (Object.keys(totals.unpriced).length === 0) return usd(totals.usd)
+  return totals.usd > 0 ? `${usd(totals.usd)}＋` : '未計價'
+}
+
 export const count = n => (isNone(n) ? NONE : n.toLocaleString('en-US'))
 
 export const percent = ratio => (isNone(ratio) ? NONE : ratio > 0 && ratio < 0.01 ? '<1%' : `${Math.round(ratio * 100)}%`)

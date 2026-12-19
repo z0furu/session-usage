@@ -1,5 +1,5 @@
 import { card, fold, h, table } from '../dom.js'
-import { count, modelName, percent, tokens, usd } from '../format.js'
+import { cost as costOf, count, modelName, percent, tokens, usd } from '../format.js'
 import { labelOf } from './agents.js'
 
 const KINDS = [
@@ -26,7 +26,7 @@ export function render(root, state) {
   root.replaceChildren(
     card(
       '費用',
-      h('p', { class: 'muted' }, `估算 ${usd(total.usd)}　官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高`, agents.some(a => a.kind === 'subprocess') && '；但不含子程序的費用', '。'),
+      h('p', { class: 'muted' }, `估算 ${costOf(total)}　`, official === null ? '紀錄裡沒有完整的官方計數。' : [`官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高`, agents.some(a => a.kind === 'subprocess') && '；但不含子程序的費用', '。']),
       h(
         'div',
         { class: 'bars' },
@@ -55,7 +55,7 @@ export function render(root, state) {
         state,
         'cost-agent',
         `依代理（${priced.length}）`,
-        table([{ label: '代理', of: a => labelOf(a) }, number('費用', a => usd(a.totals.usd)), number('占比', a => percent(total.usd > 0 ? a.totals.usd / total.usd : null))], priced),
+        table([{ label: '代理', of: a => labelOf(a) }, number('費用', a => costOf(a.totals)), number('占比', a => percent(total.usd > 0 ? a.totals.usd / total.usd : null))], priced),
       ),
     ),
   )

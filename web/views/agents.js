@@ -1,5 +1,5 @@
 import { card, h } from '../dom.js'
-import { count, modelName, tokens, usd } from '../format.js'
+import { cost, count, modelName, tokens } from '../format.js'
 
 const KIND = { main: '主代理', subagent: '子代理', subprocess: '子程序' }
 
@@ -26,22 +26,30 @@ function statusOf(a) {
   return h('span', { class: 'status' }, a.kind === 'main' ? '閒置' : '沒有更新')
 }
 
-export const COLUMNS = [
+const COLUMNS = [
   ['模型', a => h('span', null, modelName(a.model), a.effort && h('small', null, ` ${a.effort}`))],
   ['請求', a => count(a.totals?.requests)],
+  ['工具', (a, state) => count(a.isTotal ? sumOf(state, 'tools') : state.activity?.counts[a.id]?.tools)],
   ['↑', a => tokens(a.totals?.up)],
   ['↓', a => tokens(a.totals?.down)],
-  ['費用', a => usd(a.totals?.usd)],
+  ['費用', a => cost(a.totals)],
   ['Context', a => tokens(a.context)],
+  ['派工／回報', (a, state) => sizeOf(state.activity?.handoffs[a.id])],
 ]
+/** 合計列不顯示的欄位：相加沒有意義。 */
+const NO_TOTAL = new Set(['模型', 'Context', '派工／回報'])
 
-const cells = a => COLUMNS.map(([label, of], n) => h('td', { class: n > 0 && 'number', 'data-label': label }, of(a)))
+const sizeOf = size => (size ? `≈ ${tokens(size.dispatch)}／${tokens(size.report)}` : '')
+const sumOf = (state, key) => state.activity && (state.isChain ? state.data.report.chainAgents : state.data.report.agents).reduce((n, a) => n + (state.activity.counts[a.id]?.[key] ?? 0), 0)
+
+const cells = (a, state) => COLUMNS.map(([label, of], n) => h('td', { class: n > 0 && 'number', 'data-label': label }, of(a, state)))
 
 function* rowsOf(state, nodes, depth) {
   const row = node => {
     const a = node.agent
-    const note = a.kind === 'main' ? null : [a.kind === 'subprocess' ? '子程序' : a.name, depth > 1 && `第 ${depth} 層`].filter(Boolean).join(' · ')
-    return h('tr', null, h('th', { scope: 'row', style: { '--depth': depth } }, h('span', { class: 'name' }, labelOf(a)), note && h('small', null, note)), ...cells(a), h('td', { 'data-label': '狀態' }, statusOf(a)))
+    const shells = state.activity?.counts[a.id]?.shells
+    const note = [a.kind === 'subprocess' ? '子程序' : a.kind === 'subagent' && a.name, node.children.length > 0 && `派出 ${node.children.length} 個`, shells > 0 && `${shells} 個背景 shell`].filter(Boolean).join(' · ')
+    return h('tr', null, h('th', { scope: 'row', style: { '--depth': depth } }, h('span', { class: 'name' }, labelOf(a)), note && h('small', null, note)), ...cells(a, state), h('td', { 'data-label': '狀態' }, statusOf(a)))
   }
   const settled = nodes.filter(n => n.isSettled)
   for (const node of nodes.filter(n => !n.isSettled)) {
@@ -67,7 +75,7 @@ function* rowsOf(state, nodes, depth) {
 export function render(root, state) {
   const { report } = state.data
   const agents = state.isChain ? report.chainAgents : report.agents
-  const total = { totals: state.isChain ? report.chainTotal : report.total, context: undefined }
+  const total = { isTotal: true, totals: state.isChain ? report.chainTotal : report.total, context: undefined }
   root.replaceChildren(
     card(
       `代理（${agents.length}）`,
@@ -76,7 +84,7 @@ export function render(root, state) {
         { class: 'agents' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, '代理'), COLUMNS.map(([label], n) => h('th', { scope: 'col', class: n > 0 && 'number' }, label)), h('th', { scope: 'col' }, '狀態'))),
         h('tbody', null, ...rowsOf(state, treeOf(agents), 0)),
-        h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, '合計'), COLUMNS.map(([label, of], n) => h('td', { class: n > 0 && 'number', 'data-label': label }, label === '模型' || label === 'Context' ? '' : of(total))), h('td', null, ''))),
+        h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, '合計'), COLUMNS.map(([label, of], n) => h('td', { class: n > 0 && 'number', 'data-label': label }, NO_TOTAL.has(label) ? '' : of(total, state))), h('td', null, ''))),
       ),
     ),
   )

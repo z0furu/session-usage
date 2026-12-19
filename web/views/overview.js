@@ -1,5 +1,5 @@
 import { h } from '../dom.js'
-import { count, percent, tokens, usd } from '../format.js'
+import { cost, count, duration, percent, tokens, usd } from '../format.js'
 
 const tile = (label, value, ...notes) => h('div', { class: 'tile' }, h('span', { class: 'label' }, label), h('strong', null, value), notes.filter(Boolean).map(n => h('span', { class: 'note' }, n)))
 
@@ -38,15 +38,20 @@ export function render(root, state) {
   const agents = state.isChain ? report.chainAgents : report.agents
   const freed = compactions.reduce((n, c) => n + Math.max(0, c.pre - c.post), 0)
   const since = report.agents[0].sinceCompact
+  const away = state.activity?.away
+  const turns = state.activity?.turns.filter(t => t.n > 0).length
+  const tools = state.activity && agents.reduce((n, a) => n + (state.activity.counts[a.id]?.tools ?? 0), 0)
   root.replaceChildren(
     h(
       'div',
       { class: 'tiles' },
       tile('累計 ↑ 送出', tokens(total.up), `其中快取讀取 ${percent(total.up > 0 ? total.tokens.cacheRead / total.up : null)}`, since && `主代理上次壓縮後 ${tokens(since.up)}`),
       tile('累計 ↓ 產生', tokens(total.down), since && `主代理上次壓縮後 ${tokens(since.down)}`),
-      tile('估算費用', usd(total.usd), `官方計數 ${usd(official)}`),
-      tile('請求', count(total.requests), `${count(agents.length)} 個代理`),
+      tile('估算費用', cost(total), `官方計數 ${usd(official)}`),
+      tile('請求', count(total.requests), `${count(tools)} 次工具呼叫`, `${count(agents.length)} 個代理`),
+      tile('回合', count(turns)),
       tile('壓縮', `${count(compactions.length)} 次`, compactions.length > 0 && `共釋放 ${tokens(freed)}`),
+      tile('無人介入執行', duration(away?.longestMs), '最長一段', `中位數 ${duration(away?.medianMs)}`),
     ),
     ...(band ? [contextBar(band)] : []),
   )

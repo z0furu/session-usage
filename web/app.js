@@ -1,12 +1,18 @@
 import { h } from './dom.js'
 import * as agents from './views/agents.js'
 import * as cost from './views/cost.js'
+import * as events from './views/events.js'
 import * as header from './views/header.js'
 import * as overview from './views/overview.js'
+import * as timeline from './views/timeline.js'
+import * as turns from './views/turns.js'
+import * as usage from './views/usage.js'
 
 const POLL_MS = 2000
 const RETRY_MS = 5000
-const VIEWS = { header, overview, cost, agents }
+const VIEWS = { header, overview, cost, timeline, agents, usage, turns, events }
+/** 這些區塊只在活動資料更新時重畫，避免每次更新都重建大量元素。 */
+const HEAVY = new Set(['timeline', 'usage', 'turns'])
 const sid = location.pathname.split('/').at(-1)
 const app = document.getElementById('app')
 
@@ -20,17 +26,45 @@ function takeToken() {
 }
 takeToken()
 
+let drawnActivity
+let activityRev = null
 const roots = Object.fromEntries(Object.keys(VIEWS).map(name => [name, h('div', { id: name })]))
 const state = {
   data: null,
+  activity: null,
   isChain: false,
   open: new Set(),
   lostAt: null,
   redraw,
+  get,
   setChain(isChain) {
     state.isChain = isChain
     redraw()
+    loadActivity()
   },
+}
+
+async function request(path) {
+  const res = await fetch(`/api/session/${sid}${path}`, { headers: { authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` } })
+  if (res.status !== 304 && !res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
+  return res
+}
+
+async function get(path) {
+  return (await request(path)).json()
+}
+
+async function loadActivity() {
+  const { isChain } = state
+  try {
+    const activity = await get(`/activity?chain=${isChain ? 1 : 0}`)
+    if (isChain !== state.isChain) return
+    state.activity = activity
+    redraw()
+  } catch {
+    // 保留上次的內容，下次更新時再試。
+    activityRev = null
+  }
 }
 
 const message = (title, text) => app.replaceChildren(h('div', { class: 'empty' }, h('h1', null, title), h('p', null, text)))
@@ -43,7 +77,9 @@ function redraw() {
   if (roots.header.parentNode !== app) app.replaceChildren(...Object.values(roots))
   const focused = document.activeElement?.dataset?.key
   const top = scrollY
-  for (const [name, view] of Object.entries(VIEWS)) view.render(roots[name], state)
+  const isSame = drawnActivity === state.activity
+  drawnActivity = state.activity
+  for (const [name, view] of Object.entries(VIEWS)) if (!isSame || !HEAVY.has(name)) view.render(roots[name], state)
   if (focused) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
   scrollTo(0, top)
 }
@@ -59,13 +95,16 @@ async function poll() {
   let wait = POLL_MS
   try {
     const rev = state.data ? `?rev=${state.data.rev}` : ''
-    const res = await fetch(`/api/session/${sid}${rev}`, { headers: { authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` } })
-    if (res.status !== 304 && !res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
+    const res = await request(rev)
     const wasLost = state.lostAt !== null
     receivedAt = Date.now()
     state.lostAt = null
     if (res.status !== 304) state.data = await res.json()
     if (res.status !== 304 || wasLost) redraw()
+    if (activityRev !== state.data.rev && !state.data.report.isEmpty) {
+      activityRev = state.data.rev
+      await loadActivity()
+    }
   } catch (error) {
     wait = RETRY_MS
     if (state.data && state.lostAt === null) {
