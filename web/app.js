@@ -74,7 +74,7 @@ const message = (title, text) => app.replaceChildren(h('div', { class: 'empty' }
 function redraw() {
   if (!state.data) return
   const { report } = state.data
-  document.title = `${report.title ?? sid.slice(0, 8)} · session-meter`
+  document.title = `${report.title ?? sid.slice(0, 8)} · session-usage`
   if (report.isEmpty) return message('這個 session 還沒有紀錄', state.lostAt ? '連線中斷。請回到 Claude Code 再按一次「開啟詳情」。' : '送出第一則訊息後，這裡會自動更新。')
   if (roots.header.parentNode !== app) app.replaceChildren(...Object.values(roots))
   const focused = document.activeElement?.dataset?.key

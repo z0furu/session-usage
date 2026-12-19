@@ -346,7 +346,7 @@ test('紀錄檔被清空或改寫時，累計不減少', async t => {
 test('指令輸出 JSON，找不到時說明原因', async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 2))
-  const bin = new URL('../bin/session-meter.mjs', import.meta.url).pathname
+  const bin = new URL('../bin/session-usage.mjs', import.meta.url).pathname
   const run = id => promisify(execFile)(process.execPath, [bin, id, '--json'], { env: { ...process.env, CLAUDE_CONFIG_DIR: config } })
   assert.equal(JSON.parse((await run(S)).stdout).total.requests, 2)
   const failed = await run(sid(9)).catch(e => e)

@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { bandOf, cellsOf, isNear, lineOf } from './band'
 
-const band = atom({ plugin: 'session-meter', key: 'band' } as const, null)
+const band = atom({ plugin: 'session-usage', key: 'band' } as const, null)
 
 const NODE_MISSING = '找不到 Node.js 22 以上。請執行 brew install node，再按一次。'
 const COMPACT_SETTLE_MS = 1_000
@@ -82,7 +82,7 @@ async function refreshOnce($: EngineInterface) {
   const next = await read($, band)
   if (!next) return
   const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
-  await $.fs.write(`${config}/session-meter/context/${sessionId}.json`, JSON.stringify(next))
+  await $.fs.write(`${config}/session-usage/context/${sessionId}.json`, JSON.stringify(next))
 }
 
 export const register: Register = on => {

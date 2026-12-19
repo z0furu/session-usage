@@ -1,7 +1,7 @@
-# session-meter 設計文件
+# session-usage 設計文件
 
 日期：2026-12-19　狀態：已確認
-（「session-meter」是暫定名稱。標示「我的決定」的項目是我代為決定的，都可以改。）
+（「session-usage」是暫定名稱。標示「我的決定」的項目是我代為決定的，都可以改。）
 
 ## 1. 目的
 
@@ -60,7 +60,7 @@ Claude Code ── 外掛（上方 UI）
             計算核心 ──► 網頁 /s/<session ID>
 ```
 
-**計算核心**是不依賴畫面的純函式：輸入紀錄，輸出結果。可以單獨測試，也可以用指令執行（`session-meter <session ID> --json`）來核對數字。
+**計算核心**是不依賴畫面的純函式：輸入紀錄，輸出結果。可以單獨測試，也可以用指令執行（`session-usage <session ID> --json`）來核對數字。
 
 **技術選擇（我的決定）**
 - 外掛用 TypeScript，這是 Claude Code 外掛的格式。
@@ -188,7 +188,7 @@ Claude Code ── 外掛（上方 UI）
 
 ## 12. 專案位置與安裝
 
-建議放在 `~/Project/session-meter`，以 Git 管理。另一台電腦的安裝方式（例如私人 GitHub 儲存庫）等本機驗收後再決定，建立儲存庫前會先問你。
+建議放在 `~/Project/session-usage`，以 Git 管理。另一台電腦的安裝方式（例如私人 GitHub 儲存庫）等本機驗收後再決定，建立儲存庫前會先問你。
 
 ## 13. 交給實作者決定
 

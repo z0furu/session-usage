@@ -1,4 +1,4 @@
-# session-meter 待辦清單
+# session-usage 待辦清單
 
 第一版完成後再做的項目。
 

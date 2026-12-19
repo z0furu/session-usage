@@ -30,7 +30,7 @@ test('同時啟動也只留下一個程式', async t => {
 test('只有本人能讀取權杖', async t => {
   const configDir = await tempConfig(t)
   const { token } = await ensureServer({ configDir, version: '1' })
-  const file = join(configDir, 'session-meter', 'server.json')
+  const file = join(configDir, 'session-usage', 'server.json')
   assert.equal((await stat(file)).mode & 0o777, 0o600)
   assert.equal(JSON.parse(await readFile(file, 'utf8')).token, token)
   assert.ok(token.length >= 32)
@@ -54,7 +54,7 @@ test('session ID 格式不對時說明原因，不啟動程式', async t => {
   const failed = await run(process.execPath, [LAUNCH, '--no-open', '../x'], { env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } }).catch(e => e)
   assert.equal(failed.code, 1)
   assert.deepEqual(JSON.parse(failed.stdout), { ok: false, reason: 'session ID 格式不正確' })
-  await assert.rejects(stat(join(configDir, 'session-meter', 'server.json')))
+  await assert.rejects(stat(join(configDir, 'session-usage', 'server.json')))
 })
 
 test('外掛更新後換成新版的本機程式', async t => {
@@ -75,8 +75,8 @@ test('別的程式占用舊連接埠時，不會收到權杖', async t => {
   await new Promise(done => other.listen(0, '127.0.0.1', done))
   t.after(() => other.close())
   const { port } = other.address()
-  await mkdir(join(configDir, 'session-meter'), { recursive: true })
-  await writeFile(join(configDir, 'session-meter', 'server.json'), JSON.stringify({ port, token: 'old-secret', pid: 1, version: '1' }))
+  await mkdir(join(configDir, 'session-usage'), { recursive: true })
+  await writeFile(join(configDir, 'session-usage', 'server.json'), JSON.stringify({ port, token: 'old-secret', pid: 1, version: '1' }))
   const now = await ensureServer({ configDir, version: '1' })
   assert.notEqual(now.port, port)
   assert.ok(heard.length > 0)

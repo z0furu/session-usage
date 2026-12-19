@@ -75,7 +75,7 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
   }
 
   const routes = {
-    'GET health': () => ({ app: 'session-meter', version, pid: process.pid }),
+    'GET health': () => ({ app: 'session-usage', version, pid: process.pid }),
     'POST stop': () => {
       setImmediate(close)
       return { ok: true }

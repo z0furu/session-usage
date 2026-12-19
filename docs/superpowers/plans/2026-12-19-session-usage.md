@@ -1,4 +1,4 @@
-# session-meter 實作計畫
+# session-usage 實作計畫
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,12 +8,12 @@
 
 **Tech Stack:** Node.js 22（ES modules、`node:test`，零第三方套件）、Claude Code 外掛 API（TypeScript/TSX）、原生 HTML/CSS/JS、Python 3（只用於獨立核對）。
 
-**Spec:** [docs/superpowers/specs/2026-12-19-session-meter-design.md](../specs/2026-12-19-session-meter-design.md)
+**Spec:** [docs/superpowers/specs/2026-12-19-session-usage-design.md](../specs/2026-12-19-session-usage-design.md)
 
 ## Global Constraints
 
-- 專案位置：`~/Project/session-meter`，只支援 macOS，Node.js 22 以上，不安裝第三方套件，不需要 jq。
-- 對 session 紀錄一律唯讀。自己的檔案只寫在 `<設定資料夾>/session-meter/`，其中設定資料夾是 `CLAUDE_CONFIG_DIR`，沒設定時為 `~/.claude`。
+- 專案位置：`~/Project/session-usage`，只支援 macOS，Node.js 22 以上，不安裝第三方套件，不需要 jq。
+- 對 session 紀錄一律唯讀。自己的檔案只寫在 `<設定資料夾>/session-usage/`，其中設定資料夾是 `CLAUDE_CONFIG_DIR`，沒設定時為 `~/.claude`。
 - 讀取失敗時保留上次的數字並標示「未更新」；從未讀到時顯示「—」。只有確定沒有請求時才能顯示 0。
 - 本機程式只綁定 `127.0.0.1`，網頁不載入任何外部資源，來自紀錄的文字只用 `textContent` 顯示。
 - 介面使用台灣繁體中文。由字元數推算的 token 一律加「≈」。
@@ -44,7 +44,7 @@
 | `core/activity.mjs` | 回合、事件、背景 shell、時間軸、讀過的檔案 |
 | `server/main.mjs`、`server/launch.mjs` | 本機程式；啟動或重用它並打開網頁 |
 | `web/index.html`、`style.css`、`app.js`、`views/*.js` | 網頁，每個區塊一個檔案 |
-| `bin/session-meter.mjs` | 指令列輸出 JSON |
+| `bin/session-usage.mjs` | 指令列輸出 JSON |
 | `scripts/audit.py` | 獨立核對，不共用核心的任何程式 |
 | `test/helpers.mjs` | 產生測試紀錄 |
 
@@ -65,7 +65,7 @@
   - `lineOf(band: Band): string`、`isNear(band: Band): boolean`、`formatTokens(n: number): string`
   - `widthsOf(band: Band): { id: string; color: string; percent: number }[]`，包含 `free`、`threshold`、`buffer`，總和為 100
 
-- [ ] **Step 1:** 建立 `~/Project/session-meter`，`git init`，複製文件。`plugin.json` 的 `name` 是 `session-meter`，`version` 是 `0.1.0`，`types` 是 `./types/index.d.ts`。`hooks.json` 是 `{ "modules": ["./register.tsx"] }`。
+- [ ] **Step 1:** 建立 `~/Project/session-usage`，`git init`，複製文件。`plugin.json` 的 `name` 是 `session-usage`，`version` 是 `0.1.0`，`types` 是 `./types/index.d.ts`。`hooks.json` 是 `{ "modules": ["./register.tsx"] }`。
 - [ ] **Step 2:** 寫失敗的測試。`usage()` 輔助函式產生：`totalTokens` 309600、`rawMaxTokens` 1000000、`autoCompactThreshold` 967000、`isAutoCompactEnabled` true，分類為 `system_prompt` 50000 與 `messages` 259600。
 
 ```ts
@@ -98,7 +98,7 @@ test('長條總寬固定為 100%', () => {
 })
 ```
 
-- [ ] **Step 3:** 執行 `claude plugin test ~/Project/session-meter`，預期失敗，原因是找不到 `./band`。
+- [ ] **Step 3:** 執行 `claude plugin test ~/Project/session-usage`，預期失敗，原因是找不到 `./band`。
 - [ ] **Step 4:** 實作 `hooks/band.ts`。只採用 `kind === 'used'` 的分類；`id === 'messages'` 是之後的對話，其餘是開場內容。`formatTokens`：小於 1000 顯示整數，小於一百萬顯示一位小數加 `k`，整百萬顯示 `1m`，其他顯示一位小數加 `m`。
 - [ ] **Step 5:** 重跑測試，預期全部通過。
 - [ ] **Step 6:** Commit：`feat: 建立專案並計算 Context 長條`
@@ -116,7 +116,7 @@ test('長條總寬固定為 100%', () => {
   - 指令 `node server/launch.mjs <session ID> [--no-open]`，標準輸出一行 JSON：`{ ok: true, url }` 或 `{ ok: false, reason }`
   - `ensureServer({ configDir, version }): Promise<{ port: number, token: string, pid: number }>`
   - 網址格式：`http://127.0.0.1:<port>/s/<session ID>#t=<token>`
-  - 快照檔：`<設定資料夾>/session-meter/context/<session ID>.json`，內容為 `Band`
+  - 快照檔：`<設定資料夾>/session-usage/context/<session ID>.json`，內容為 `Band`
 
 - [ ] **Step 1:** 寫失敗的外掛測試，在 `desktop` 和 `terminal` 各跑一次：
   - 有用量時，上方 UI 有 key 為 `open`、文字為「開啟詳情」的按鈕，並顯示 Task 1 的文字。
@@ -134,7 +134,7 @@ test('長條總寬固定為 100%', () => {
 - [ ] **Step 4:** 實作 `register.tsx`。在 `session.start`、`session.measure`、`turn.complete` 呼叫 `$.session.usage({ breakdown: 'summary' })`，更新 `$.state` 並寫入快照檔。同一時間只執行一次更新。桌面版用 `Box` 以百分比寬度畫長條，終端機用 `█░┃▒` 畫。
 - [ ] **Step 5:** 實作 `launch.mjs`。以 `spawn(process.execPath, …, { detached: true, stdio: 'ignore' })` 加 `unref()` 啟動，用獨占建立的鎖檔避免重複啟動，再用 `/usr/bin/open` 打開網址。
 - [ ] **Step 6:** 執行兩組測試和 `claude plugin validate .`，預期全部通過。
-- [ ] **Step 7:** **先徵求使用者同意**再安裝，因為這會修改使用者的 Claude Code 設定：`claude plugin marketplace add ~/Project/session-meter`，然後 `claude plugin install session-meter@session-meter`。
+- [ ] **Step 7:** **先徵求使用者同意**再安裝，因為這會修改使用者的 Claude Code 設定：`claude plugin marketplace add ~/Project/session-usage`，然後 `claude plugin install session-usage@session-usage`。
 - [ ] **Step 8:** 在桌面版的新 session 確認：看得到上方 UI、長條比例正確、按下按鈕會打開瀏覽器，且頁面上的 session ID 正確。**如果桌面版做不到，停下來回報使用者，不要繼續後面的工作。**
 - [ ] **Step 9:** Commit：`feat: 對話框上方 UI 與開啟網頁`
 
@@ -216,7 +216,7 @@ test('長條總寬固定為 100%', () => {
 ### Task 5: 尋找 session 與組合報告
 
 **Files:**
-- Create: `core/discover.mjs`、`core/session.mjs`、`bin/session-meter.mjs`
+- Create: `core/discover.mjs`、`core/session.mjs`、`bin/session-usage.mjs`
 - Test: `test/discover.test.mjs`、`test/session.test.mjs`
 
 **Interfaces:**
@@ -227,7 +227,7 @@ test('長條總寬固定為 100%', () => {
   - `class SessionReader { constructor(configDir, sid, links); refresh(): Promise<Report> }`
   - `type AgentReport = { id, kind: 'main' | 'subagent' | 'subprocess', parentId, name, description, model, effort, status: 'running' | 'done' | 'unknown', isStale, totals: Totals | null, sinceCompact: Totals | null, context: number | null }`
   - `type Report = { sessionId, title, cwd, updatedAt, isEmpty, total: Totals, officialUsd, compactions: { ts, trigger, pre, post }[], agents: AgentReport[], staleAgents: string[], badLines, segments: { sessionId, isMissing }[], chainTotal: Totals, chainAgents: AgentReport[] }`
-  - 指令 `node bin/session-meter.mjs <session ID> --json`
+  - 指令 `node bin/session-usage.mjs <session ID> --json`
 
 - [ ] **Step 1:** 寫失敗的測試：
   - 主代理 2 個請求、兩個子代理各 3 個，總請求數為 8，且等於各代理相加。
@@ -268,7 +268,7 @@ test('長條總寬固定為 100%', () => {
 **Interfaces:**
 - Consumes: `SessionReader`、`Links`、`ensureServer`
 - Produces（以下 `/api/` 都需要 `Authorization: Bearer <token>`）：
-  - `GET /api/health` → `{ app: 'session-meter', version, pid }`
+  - `GET /api/health` → `{ app: 'session-usage', version, pid }`
   - `GET /api/session/<session ID>` → `{ rev, report: Report, band: Band | null }`；帶 `?rev=` 且沒有變化時回 304
   - `GET /s/<session ID>` 與靜態檔案不需要權杖，內容不含任何 session 資料
 
@@ -303,7 +303,7 @@ test('長條總寬固定為 100%', () => {
 - [ ] **Step 2:** 執行測試確認失敗，再實作。前景每 2 秒以 `rev` 查詢，`visibilitychange` 為背景時停止。更新時保留展開狀態與捲動位置。連線中斷時保留畫面並顯示「連線中斷，顯示的是 <時間> 的資料。請回到 Claude Code 再按一次開啟詳情。」
 - [ ] **Step 3:** 依設計文件 6.2 的第 1、2、3、5 項完成畫面。代理列表最下方加上「合計」列。費用並列「估算」與「官方計數」。未計價的模型顯示名稱與請求數。
 - [ ] **Step 4:** 執行 `node --test test/`，預期通過。
-- [ ] **Step 5:** 用瀏覽器打開有 18 個子代理的真實 session，確認：數字與 `bin/session-meter.mjs --json` 相同；深色與淺色模式、寬度 400 與 1200 都能正常閱讀；主控台沒有錯誤。
+- [ ] **Step 5:** 用瀏覽器打開有 18 個子代理的真實 session，確認：數字與 `bin/session-usage.mjs --json` 相同；深色與淺色模式、寬度 400 與 1200 都能正常閱讀；主控台沒有錯誤。
 - [ ] **Step 6:** Commit：`feat: 網頁總覽、費用與代理`
 
 到這裡已能取代原版的主要用途，先請使用者試用，再繼續。
@@ -362,7 +362,7 @@ test('長條總寬固定為 100%', () => {
 
 - [ ] **Step 1:** 寫 README：用途、需求、安裝、更新、移除、資料位置、價格更新方式，以及和 session-lens 同時啟用會出現兩條上方 UI 的說明。
 - [ ] **Step 2:** 執行 `node --test test/ && claude plugin test . && claude plugin validate . && node scripts/audit.mjs`，預期全部通過。
-- [ ] **Step 3:** 在桌面版開新的 session，派出至少 3 個子代理，執行一次 `/compact` 和一次 `/clear`。確認「含 /clear 之前」的總數從未減少，且與 `bin/session-meter.mjs --json` 一致。
+- [ ] **Step 3:** 在桌面版開新的 session，派出至少 3 個子代理，執行一次 `/compact` 和一次 `/clear`。確認「含 /clear 之前」的總數從未減少，且與 `bin/session-usage.mjs --json` 一致。
 - [ ] **Step 4:** 逐項核對設計文件第 10 節的 9 個驗收標準，列出結果。第 9 項要在另一台電腦進行，未完成前如實標示。
 - [ ] **Step 5:** Commit：`docs: 安裝說明與驗收結果`
 - [ ] **Step 6:** 詢問使用者如何安裝到另一台電腦。若選擇 GitHub，先問要公開還是私人，同意後才建立儲存庫。

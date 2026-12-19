@@ -17,7 +17,7 @@ const LOCK_STALE_MS = 15_000
 
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const configDirOf = (env = process.env) => env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-export const ownDirOf = configDir => join(configDir, 'session-meter')
+export const ownDirOf = configDir => join(configDir, 'session-usage')
 export const proofOf = (token, nonce) => createHmac('sha256', token).update(nonce).digest('hex')
 
 /** 版本號加上程式檔的指紋：只更新程式、沒改版本號時，也會換成新的本機程式。 */

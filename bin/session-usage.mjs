@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 印出一個 session 的用量：node bin/session-meter.mjs <session ID> [--json]
+// 印出一個 session 的用量：node bin/session-usage.mjs <session ID> [--json]
 import { Links } from '../core/discover.mjs'
 import { SessionReader } from '../core/session.mjs'
 import { cost } from '../web/format.js'
@@ -11,7 +11,7 @@ const fail = reason => {
   console.error(reason)
   process.exit(1)
 }
-if (!sid) fail('用法：node bin/session-meter.mjs <session ID> [--json]')
+if (!sid) fail('用法：node bin/session-usage.mjs <session ID> [--json]')
 const report = await new SessionReader(configDirOf(), sid, new Links(configDirOf())).refresh()
 if (report.isEmpty) fail(`找不到 session ${sid} 的紀錄`)
 if (args.includes('--json')) console.log(JSON.stringify(report, null, 2))

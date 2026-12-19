@@ -16,7 +16,7 @@ const USAGE = {
   },
 } as any
 const BAND = {
-  plugin: 'session-meter',
+  plugin: 'session-usage',
   component: 'AbovePrompt',
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
@@ -121,7 +121,7 @@ test('寫入 Context 快照給網頁使用', async ($, on) => {
   const seen = world(on)
   await start($)
   const last = seen.writes.at(-1)!
-  expect(last.path).toBe(`/home/me/.claude/session-meter/context/${SID}.json`)
+  expect(last.path).toBe(`/home/me/.claude/session-usage/context/${SID}.json`)
   expect(JSON.parse(last.data).tokens).toBe(309_600)
 })
 

@@ -40,7 +40,7 @@ test('沒有正確權杖就拒絕，回應裡也沒有資料', async t => {
     }
   }
   assert.equal((await get('/api/stop', { authorization: '' }, 'POST')).status, 401)
-  assert.deepEqual((await get('/api/health')).json(), { app: 'session-meter', version: '9', pid: process.pid })
+  assert.deepEqual((await get('/api/health')).json(), { app: 'session-usage', version: '9', pid: process.pid })
 })
 
 test('Host 或 Origin 不是自己就拒絕', async t => {
@@ -88,7 +88,7 @@ test('還沒有紀錄時回報為空，寫入後自動出現', async t => {
 
 test('附上外掛寫的 Context 快照，壞掉的快照當作沒有', async t => {
   const { configDir, get } = await serve(t)
-  const dir = join(configDir, 'session-meter', 'context')
+  const dir = join(configDir, 'session-usage', 'context')
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, `${S}.json`), JSON.stringify({ tokens: 5 }))
   assert.deepEqual((await get(`/api/session/${S}`)).json().band, { tokens: 5 })
@@ -109,7 +109,7 @@ test('每個回應都有安全標頭', async t => {
 
 test('沒人使用一段時間後自動結束，並刪除 server.json', async t => {
   const { configDir, server, get } = await serve(t, { idleMs: 200 })
-  const file = join(configDir, 'session-meter', 'server.json')
+  const file = join(configDir, 'session-usage', 'server.json')
   for (let n = 0; n < 4; n++) {
     await sleep(80)
     assert.equal((await get('/api/health')).status, 200)
@@ -131,8 +131,8 @@ test('舊紀錄的 PID 屬於別的程式時，啟動新的，也不會結束那
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
   t.after(() => other.kill())
   await once(other, 'spawn')
-  await mkdir(join(configDir, 'session-meter'), { recursive: true })
-  await writeFile(join(configDir, 'session-meter', 'server.json'), JSON.stringify({ port: 9, token: 'x', pid: other.pid, version: '1' }))
+  await mkdir(join(configDir, 'session-usage'), { recursive: true })
+  await writeFile(join(configDir, 'session-usage', 'server.json'), JSON.stringify({ port: 9, token: 'x', pid: other.pid, version: '1' }))
   const now = await ensureServer({ configDir, version: '1' })
   assert.notEqual(now.pid, other.pid)
   assert.equal(other.exitCode, null)

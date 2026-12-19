@@ -13,6 +13,6 @@ export type Band = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-meter': { band: Band | null }
+    'session-usage': { band: Band | null }
   }
 }
