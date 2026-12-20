@@ -1,0 +1,31 @@
+name: check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # 這個外掛只支援 macOS
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 版本號
+        run: node scripts/check-version.mjs origin/main
+      # 使用者用的是最新版 Claude Code，所以這裡也不固定版本
+      - name: 安裝 Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: 外掛設定
+        run: claude plugin validate .
+      - name: 測試
+        run: npm test
