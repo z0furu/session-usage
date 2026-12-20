@@ -2,7 +2,7 @@
 
 Claude Code 外掛，顯示目前 session 的 Context 用量，並在 Claude Code 的面板列出整個 session 的累計用量：主代理、子代理，以及 Claude 用 `claude -p` 指令另外開的 Claude 都會計入，壓縮或 `/clear` 之後也不會歸零。
 
-資料只從這台電腦的 session 紀錄讀取，不會修改紀錄，也不會傳到網路上。
+資料只從這台電腦的 session 紀錄讀取，不會修改紀錄，也不會傳到網路上。實際的讀寫範圍見[安裝前可以先確認](#安裝前可以先確認)。
 
 ## 功能
 
@@ -30,6 +30,26 @@ claude plugin install session-usage@session-usage
 之後開啟的 session 就會載入。
 
 如果同時啟用原版 session-lens，對話框上方會出現兩條 UI，建議只保留一個。
+
+### 安裝前可以先確認
+
+這個外掛會在你的電腦上執行程式，也會讀取對話紀錄。以下是它做的事，以及可以核對的檔案：
+
+| 什麼時候 | 做什麼 | 程式 |
+|---|---|---|
+| session 開始、每次回覆後、壓縮後 | 向 Claude Code 取得 Context 用量，寫入 `~/.claude/session-usage/context/`。內容是各項目的大小和名稱（MCP 工具、skill、`CLAUDE.md` 的路徑等），不含對話文字 | `hooks/register.tsx` |
+| 按「詳情」或「在瀏覽器開啟」 | 尋找 Node.js（必要時執行一次 `zsh -lc 'command -v node'`），啟動本機程式 | `hooks/server.ts`、`server/launch.mjs` |
+| 面板或網頁開著時 | 讀取 `~/.claude/projects/` 裡**所有** session 的紀錄，不只目前這個：要找出 `/clear` 之前的段落和另外開的 Claude，也用來計算「累計」。看「累計」時還會讀取專案的 `.git` 檔，判斷是不是 worktree | `core/discover.mjs`、`core/history.mjs` |
+
+- **不會連到網路**：程式只連線到 `127.0.0.1`，也沒有使用任何第三方套件。
+- **不會自己下載更新**：只有執行[更新](#更新)的指令，或你在 Claude Code 裡替這個 marketplace 開啟自動更新（第三方預設關閉），才會換成新的程式。
+- **對話內容可以在面板和網頁看到**：「對話」和「事件」分頁會顯示輸入、回覆和工具呼叫的摘要。網頁需要權杖才能讀取資料。
+
+可以用下面的指令找出所有連線、執行程式和寫入檔案的地方：
+
+```bash
+git clone https://github.com/z0furu/session-usage && cd session-usage && grep -rnE --exclude='*.test.*' "fetch\(|node:(http|https|net|child_process)|process\.run|spawn|execFile|openSync|open\(|writeFile|fs\.write|rename\(|mkdir\(|\brm\(" hooks core server web bin
+```
 
 ## 怎麼看面板
 
@@ -173,7 +193,7 @@ claude plugin marketplace update session-usage
 claude plugin update session-usage@session-usage
 ```
 
-之後開啟的 session 會使用新版。下次按「詳情」時，本機程式也會自動換成新版。
+之後開啟的 session 會使用新版。如果舊版的本機程式還在執行，下次按「詳情」時會結束它，改用上面指令已經安裝好的版本重新啟動；這一步不會下載任何東西。
 
 ## 移除
 
