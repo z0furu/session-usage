@@ -92,12 +92,17 @@ const open = async ($: any, clock: any, surface = 'desktop', props = {}) => {
   await clock.advance(1)
   return ui
 }
+/** 展開總覽裡預設收起的區塊。 */
+const unfold = async (ui: any, ...names: string[]) => {
+  for (const name of names) await ui.press({ key: `section:${name}` })
+}
 const words = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).join('\n')
 
 for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
   test(`${surface}：總覽顯示累計、費用和每次對話的費用，每個分頁都畫得出來`, async ($, on) => {
     const seen = world(on)
     const ui = await open($, seen.clock, surface)
+    await unfold(ui, 'turns', 'costs')
     const said = await words(ui)
     for (const part of ['測試標題', 'v1.2.3 · 更新於', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', '每次對話的費用', '最貴的一次 $2.20', '7. 輸入 7', '重建快取 $2.16（距上一個請求 21h54m）']) expect(said).toContain(part)
     expect([...seen.tokens]).toEqual(['Bearer secret'])
@@ -127,6 +132,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface}：開場內容列出各部分的費用，按一下展開各項目並標示沒用到的`, async ($, on) => {
     const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening: OPENING }) : undefined) })
     const ui = await open($, seen.clock, surface)
+    await unfold(ui, 'openings')
     const said = await words(ui)
     for (const part of ['開場內容的費用', '67.0k', '占總費用 40%', 'MCP 工具', '$0.54 · 15%', '子代理和另外開的 Claude', '3 個', '2 個 MCP 伺服器或 skill 這次沒用到', '$0.25']) expect(said).toContain(part)
     expect(said).not.toContain('idle 伺服器')
@@ -146,6 +152,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface}：依模型與 effort 列出對話數、費用和平均`, async ($, on) => {
     const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, models: MODELS }) : undefined) })
     const ui = await open($, seen.clock, surface)
+    await unfold(ui, 'models')
     const said = await words(ui)
     for (const part of ['模型與 effort', 'Opus 5.5 high', '2 次對話', '$2.80 · 80%', '平均每次對話 $1.40 · 8 個請求 · ↑1.2m ↓15.0k · 子代理和另外開的 Claude 占 $0.70', 'Opus 5.5 medium', '平均每次對話 $0.14', 'claude-new', '未計價']) expect(said).toContain(part)
     expect(said).not.toContain('claude-new  0 次對話')
@@ -153,11 +160,56 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：總覽的四個區塊預設收起，只留標題和重點數字，各自展開與收起`, async ($, on) => {
+    const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening: OPENING, models: MODELS }) : undefined) })
+    const ui = await open($, seen.clock, surface)
+    const details = { openings: 'MCP 工具', turns: '每根長條是一次對話', models: 'effort 是 Claude 思考的深度', costs: '官方計數包含沒留在紀錄裡的背景請求' }
+    const closed = await words(ui)
+    for (const part of ['▸ 開場內容的費用', '估算 $1.40', '▸ 每次對話的費用', '最貴的一次 $2.20', '▸ 模型與 effort', '3 種', '▸ 費用', '估算 $3.50']) expect(closed).toContain(part)
+    for (const detail of Object.values(details)) expect(closed).not.toContain(detail)
+    for (const [name, detail] of Object.entries(details)) {
+      await unfold(ui, name)
+      const opened = await words(ui)
+      for (const other of Object.values(details)) {
+        if (other === detail) expect(opened).toContain(other)
+        else expect(opened).not.toContain(other)
+      }
+      await unfold(ui, name)
+      expect(await words(ui)).not.toContain(detail)
+    }
+    await ui.unmount()
+  })
+}
+
+// 桌面版每捲動一下就重畫面板，圖表是重新載入的圖片。沒有指定高度時，載入完成前高度是 0，捲動位置會被往回拉。
+test('圖表指定高度，捲動時重畫才不會讓內容變短', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await unfold(ui, 'turns')
+  const [chart] = await ui.findAll({ type: 'Svg' })
+  expect(chart.props.height).toBe(Number(/^<svg[^>]* height="(\d+)"/.exec(chart.props.source)?.[1]))
+  expect(chart.props.source).toContain('preserveAspectRatio="none"')
+  await ui.unmount()
+})
+
+test('展開的區塊在切換分頁和更新資料後維持展開', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await unfold(ui, 'turns')
+  await ui.press({ key: 'tab-tools' })
+  await ui.press({ key: 'tab-overview' })
+  await seen.clock.advance(3_000)
+  expect(await words(ui)).toContain('每根長條是一次對話')
+  await ui.unmount()
+})
+
 test('開場內容同時展開兩個部分時，各自分批顯示', async ($, on) => {
   const many = (id: string) => ({ id, tokens: 3000, usd: 0.3, items: Array.from({ length: 30 }, (_, n) => ({ key: `${id}${n}`, name: `${id}-${n}。`, tokens: 100, names: [], usd: 0.01, isUsed: true })) })
   const opening = { ...OPENING, parts: [many('skills'), many('mcp_tools')] }
   const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening }) : undefined) })
   const ui = await open($, seen.clock)
+  await unfold(ui, 'openings')
   for (const id of ['skills', 'mcp_tools']) await ui.press({ key: `opening:${id}` })
   expect(await words(ui)).not.toContain('skills-20。')
   await ui.press({ key: 'more-opening:skills' })
@@ -171,6 +223,7 @@ test('開場內容沒有價格時只顯示大小', async ($, on) => {
   const opening = { ...OPENING, usd: null, unpriced: { x: 1 }, parts: [{ id: 'system_prompt', tokens: 9000, usd: null }], unused: { count: 0, tokens: 0, usd: null } }
   const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening }) : undefined) })
   const ui = await open($, seen.clock)
+  await unfold(ui, 'openings')
   const said = await words(ui)
   expect(said).toContain('系統說明')
   expect(said).toContain('≈ 9.0k')

@@ -74,6 +74,8 @@ git clone https://github.com/z0furu/session-usage && cd session-usage && grep -r
 | 另外開的 Claude | Claude 在終端機執行 `claude -p "…"` 這類指令，開出來的另一個 Claude Code。它有自己的 session，但費用是目前這個 session 引發的，所以一起計算。通常在執行腳本、自動化或測試時才會出現 |
 | 無人介入 | 你送出訊息後，Claude 自己連續工作的時間。超過 15 分鐘沒有任何請求就算閒置，不計入 |
 
+總覽下方的「開場內容的費用」「每次對話的費用」「模型與 effort」「費用」預設收起，只顯示標題和一個重點數字。按一下標題展開，再按一下收起。
+
 ### Context 長條
 
 | 顏色 | 名稱 | 意思 |

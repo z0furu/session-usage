@@ -87,6 +87,19 @@ function foldOf(s: Scene, key: string) {
   return { isOpen, mark: isOpen ? '▾' : '▸', toggle: () => s.show(v => ({ open: isOpen ? v.open.filter(k => k !== key) : [...v.open, key] })) }
 }
 
+/** 預設收起的區塊。收起時只留標題和 `right` 的重點數字，不用展開也看得出要不要細看。 */
+function foldSection(s: Scene, name: string, title: string, right: string, ...children: any[]) {
+  const { Box, Button, Text } = s.ui
+  const key = `section:${name}`
+  const { isOpen, mark, toggle } = foldOf(s, key)
+  return (
+    <Box flexDirection="column" gap="sm" width="100%">
+      {line(s, <Button plain key={key} label={`${isOpen ? '收起' : '展開'}${title}`} onPress={toggle}><Text weight="semibold">{`${mark} ${title}`}</Text></Button>, right)}
+      {isOpen && children.flat().filter(Boolean)}
+    </Box>
+  )
+}
+
 /** 分批顯示，避免幾百列一次全部畫出來。 */
 function batch<T>(s: Scene, key: string, all: T[], draw: (item: T) => any) {
   const { Button } = s.ui
@@ -167,10 +180,11 @@ function openings(s: Scene) {
       </Box>
     )
   }
-  return section(
+  return foldSection(
     s,
+    'openings',
     '開場內容的費用',
-    line(s, muted(s, '估算'), cost(opening)),
+    `估算 ${cost(opening)}`,
     <Text dimColor size="footnote">{notes.about}</Text>,
     ...opening.parts.map(draw),
     notes.unused && <Text size="footnote">{notes.unused}</Text>,
@@ -184,10 +198,12 @@ function costs(s: Scene) {
   const kinds = COST_KINDS.filter(([kind]) => total.usdByKind[kind] > 0 || total.tokens[kind] > 0)
   const most = Math.max(...kinds.map(([kind]) => total.usdByKind[kind]), 1e-9)
   const unpriced = Object.entries(total.unpriced)
-  return section(
+  return foldSection(
     s,
+    'costs',
     '費用',
-    muted(s, `估算 ${cost(total)}，${official === null ? '紀錄裡沒有完整的官方計數。' : `官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高。`}`),
+    `估算 ${cost(total)}`,
+    muted(s, official === null ? '紀錄裡沒有完整的官方計數。' : `官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高。`),
     kinds.map(([kind, label]) => (
       <Box flexDirection="column" gap="xs" width="100%">
         {line(s, <Text wrap="truncate-end">{label}<Text dimColor size="footnote">{`  ${kind === 'webSearch' ? `${count(total.webSearches)} 次` : tokens(total.tokens[kind])}`}</Text></Text>, `${usd(total.usdByKind[kind])} · ${percent(total.usd > 0 ? total.usdByKind[kind] / total.usd : null)}`)}
@@ -205,9 +221,11 @@ function models(s: Scene) {
   if (all.length === 0) return false
   const { total } = scopeOf(s.report, s.v.isChain) as any
   const most = Math.max(...all.map(m => m.usd ?? 0), 1e-9)
-  return section(
+  return foldSection(
     s,
+    'models',
     '模型與 effort',
+    `${count(all.length)} 種`,
     muted(s, 'effort 是 Claude 思考的深度。平均費用也受任務大小影響，要拿相近的工作比較。'),
     ...batch(s, 'models', all, m => (
       <Box flexDirection="column" gap="xs" width="100%">
@@ -220,6 +238,7 @@ function models(s: Scene) {
 }
 
 const COLUMNS = { least: 12, most: 60 }
+const CHART_HEIGHT = 110
 
 /** 每次對話一根長條，高度是費用；重建快取的部分用另一個顏色。只有一次對話時沒有東西可以比較，不顯示。 */
 function turnCosts(s: Scene) {
@@ -234,13 +253,16 @@ function turnCosts(s: Scene) {
   const columns = [...shown.map(partsOf), ...Array(Math.max(0, COLUMNS.least - shown.length)).fill([])]
   const highest = `最貴的一次 ${usd(Math.max(...shown.map(t => t.usd)))}`
   const nameOf = (t: any) => (t.n === 0 ? turnOf(0) : `${t.n}. ${t.text}`)
-  return section(
+  // 桌面版每捲動一下就重畫面板，並重新載入圖片。不指定高度的話，載入完成前內容會變短，捲動位置被往回拉，畫面一直抖動。
+  return foldSection(
     s,
+    'turns',
     '每次對話的費用',
+    highest,
     legend(s, [[COLORS.messages, '一般費用'], [COLORS.opening, '重建快取']]),
     <Box flexDirection="column" width="100%">
-      {line(s, all.length > shown.length ? `最近 ${shown.length} 次，每根長條是一次對話` : '每根長條是一次對話', highest, true)}
-      {s.isTerminal ? <Text color={COLORS.messages} wrap="truncate-end">{sparkOf(shown.map(t => t.usd))}</Text> : <Svg source={barsSvg(columns, 140)} alt={`每次對話的費用，${highest}`} />}
+      {line(s, all.length > shown.length ? `最近 ${shown.length} 次，每根長條是一次對話` : '每根長條是一次對話', undefined, true)}
+      {s.isTerminal ? <Text color={COLORS.messages} wrap="truncate-end">{sparkOf(shown.map(t => t.usd))}</Text> : <Svg source={barsSvg(columns, CHART_HEIGHT)} height={CHART_HEIGHT} alt={`每次對話的費用，${highest}`} />}
       {line(s, turnOf(shown[0].n), shown.length >= COLUMNS.least ? turnOf(shown.at(-1).n) : undefined, true)}
     </Box>,
     rebuilt.length > 0 && muted(s, `有 ${count(rebuilt.length)} 次對話重建快取，共 ${usd(rebuilt.reduce((n, t) => n + (t.rebuilt.usd ?? 0), 0))}。快取過期後，整段 context 要重新寫入，通常是隔太久才送出訊息。`),

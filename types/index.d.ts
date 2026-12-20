@@ -31,7 +31,7 @@ export type PaneView = {
   cursors: string[]
   /** 各清單按過幾次「顯示更多」。 */
   more: Record<string, number>
-  /** 展開的已完成代理群組。 */
+  /** 展開的項目：總覽的區塊、各種明細、已完成的代理群組。 */
   open: string[]
 }
 
