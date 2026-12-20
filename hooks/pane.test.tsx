@@ -182,6 +182,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+// 桌面版每捲動一下就重畫面板，圖表是重新載入的圖片。沒有指定高度時，載入完成前高度是 0，捲動位置會被往回拉。
+test('圖表指定高度，捲動時重畫才不會讓內容變短', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await unfold(ui, 'turns')
+  const [chart] = await ui.findAll({ type: 'Svg' })
+  expect(chart.props.height).toBe(Number(/^<svg[^>]* height="(\d+)"/.exec(chart.props.source)?.[1]))
+  expect(chart.props.source).toContain('preserveAspectRatio="none"')
+  await ui.unmount()
+})
+
 test('展開的區塊在切換分頁和更新資料後維持展開', async ($, on) => {
   const seen = world(on)
   const ui = await open($, seen.clock)
