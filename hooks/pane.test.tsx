@@ -193,6 +193,19 @@ test('圖表指定高度，捲動時重畫才不會讓內容變短', async ($, o
   await ui.unmount()
 })
 
+// 桌面版重畫時會先把圖片搬出舊內容。這時如果剛按過的按鈕失去焦點，面板會立刻量高度，捲動位置就被往回拉一張圖的高度。
+test('圖表外層保留高度，圖片暫時不在時內容也不會變短', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await unfold(ui, 'turns')
+  const boxOf = (node: any): any => (node?.children ?? []).reduce((found: any, child: any) => found ?? (child?.type === 'Svg' ? node : boxOf(child)), undefined)
+  const box = boxOf(await ui.drawn())
+  expect(box.children).toHaveLength(1)
+  // 桌面版一列是 20px。
+  expect(box.props.minHeight * 20).toBe(box.children[0].props.height)
+  await ui.unmount()
+})
+
 test('展開的區塊在切換分頁和更新資料後維持展開', async ($, on) => {
   const seen = world(on)
   const ui = await open($, seen.clock)

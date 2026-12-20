@@ -239,6 +239,8 @@ function models(s: Scene) {
 
 const COLUMNS = { least: 12, most: 60 }
 const CHART_HEIGHT = 110
+// 桌面版的 `Box` 高度以列計算，一列 20px。
+const CHART_ROWS = CHART_HEIGHT / 20
 
 /** 每次對話一根長條，高度是費用；重建快取的部分用另一個顏色。只有一次對話時沒有東西可以比較，不顯示。 */
 function turnCosts(s: Scene) {
@@ -253,7 +255,8 @@ function turnCosts(s: Scene) {
   const columns = [...shown.map(partsOf), ...Array(Math.max(0, COLUMNS.least - shown.length)).fill([])]
   const highest = `最貴的一次 ${usd(Math.max(...shown.map(t => t.usd)))}`
   const nameOf = (t: any) => (t.n === 0 ? turnOf(0) : `${t.n}. ${t.text}`)
-  // 桌面版每捲動一下就重畫面板，並重新載入圖片。不指定高度的話，載入完成前內容會變短，捲動位置被往回拉，畫面一直抖動。
+  // 桌面版每捲動一下就重畫面板，重畫時先把圖片搬出舊內容。按過按鈕後，面板會在這時量高度，少了圖片就把捲動位置往回拉，畫面一直抖動。
+  // 所以外面要包一層 `Box` 保留高度，只指定圖片自己的高度沒有用。
   return foldSection(
     s,
     'turns',
@@ -262,7 +265,7 @@ function turnCosts(s: Scene) {
     legend(s, [[COLORS.messages, '一般費用'], [COLORS.opening, '重建快取']]),
     <Box flexDirection="column" width="100%">
       {line(s, all.length > shown.length ? `最近 ${shown.length} 次，每根長條是一次對話` : '每根長條是一次對話', undefined, true)}
-      {s.isTerminal ? <Text color={COLORS.messages} wrap="truncate-end">{sparkOf(shown.map(t => t.usd))}</Text> : <Svg source={barsSvg(columns, CHART_HEIGHT)} height={CHART_HEIGHT} alt={`每次對話的費用，${highest}`} />}
+      {s.isTerminal ? <Text color={COLORS.messages} wrap="truncate-end">{sparkOf(shown.map(t => t.usd))}</Text> : <Box flexDirection="column" width="100%" minHeight={CHART_ROWS}><Svg source={barsSvg(columns, CHART_HEIGHT)} height={CHART_HEIGHT} alt={`每次對話的費用，${highest}`} /></Box>}
       {line(s, turnOf(shown[0].n), shown.length >= COLUMNS.least ? turnOf(shown.at(-1).n) : undefined, true)}
     </Box>,
     rebuilt.length > 0 && muted(s, `有 ${count(rebuilt.length)} 次對話重建快取，共 ${usd(rebuilt.reduce((n, t) => n + (t.rebuilt.usd ?? 0), 0))}。快取過期後，整段 context 要重新寫入，通常是隔太久才送出訊息。`),
