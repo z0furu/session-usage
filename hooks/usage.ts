@@ -20,7 +20,7 @@ const view = atom({ plugin: 'session-usage', key: 'view' } as const, START)
 const beat = atom({ plugin: 'session-usage', key: 'beat' } as const, 0)
 
 type Part = { path: string; rev: string; body: any }
-type Loaded = { sessionId: string; data?: { rev: string; report: any; band: any }; parts: Record<string, Part>; error?: string; readAt?: number }
+type Loaded = { sessionId: string; data?: { rev: string; version?: string; report: any; band: any }; parts: Record<string, Part>; error?: string; readAt?: number }
 let loaded: Loaded | undefined
 let timer: Timer | undefined
 

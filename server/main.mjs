@@ -62,6 +62,8 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
   const own = ownDirOf(configDir)
   const file = join(own, 'server.json')
   const readers = new Readers(configDir)
+  /** 顯示在畫面上的版本號，去掉程式檔的指紋。 */
+  const release = version.split('+')[0]
 
   const requireSid = text => {
     if (!SESSION_ID.test(text)) throw new HttpError(400, 'session ID 格式不正確')
@@ -104,8 +106,8 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
         return parts[part](reader.activity(url.searchParams.get('chain') === '1'), url.searchParams)
       }
       const band = await snapshotOf(sid)
-      const rev = createHash('sha256').update(JSON.stringify([report, band])).digest('base64url').slice(0, 16)
-      return url.searchParams.get('rev') === rev ? null : { rev, report, band }
+      const rev = createHash('sha256').update(JSON.stringify([release, report, band])).digest('base64url').slice(0, 16)
+      return url.searchParams.get('rev') === rev ? null : { rev, version: release, report, band }
     },
   }
 

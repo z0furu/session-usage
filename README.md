@@ -193,7 +193,7 @@ claude plugin marketplace update session-usage
 claude plugin update session-usage@session-usage
 ```
 
-之後開啟的 session 會使用新版。如果舊版的本機程式還在執行，下次按「詳情」時會結束它，改用上面指令已經安裝好的版本重新啟動；這一步不會下載任何東西。
+之後開啟的 session 會使用新版。目前的版本號顯示在面板右上角的更新時間旁邊，各版改了什麼請看 [CHANGELOG](CHANGELOG.md)。如果舊版的本機程式還在執行，下次按「詳情」時會結束它，改用上面指令已經安裝好的版本重新啟動；這一步不會下載任何東西。
 
 ## 移除
 

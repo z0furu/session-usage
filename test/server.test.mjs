@@ -151,6 +151,18 @@ test('程式檔有變動時，版本也跟著改變', async t => {
   assert.notEqual(await versionOf(root), before)
 })
 
+test('session 資料附上版本號，不含程式檔的指紋；換版後不會當成沒有變動', async t => {
+  const { configDir, get } = await serve(t, { version: '1.2.3+abc' })
+  await writeSession(configDir, 'p', S, [assistant({ id: 'a' })])
+  const { rev, version } = (await get(`/api/session/${S}`)).json()
+  assert.equal(version, '1.2.3')
+  const newer = await startServer({ configDir, version: '1.2.4+abc' })
+  t.after(() => newer.close())
+  const res = await fetch(`http://127.0.0.1:${newer.port}/api/session/${S}?rev=${rev}`, { headers: { authorization: `Bearer ${newer.token}` } })
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).version, '1.2.4')
+})
+
 test('網頁本身不含任何 session 資料', async t => {
   const { configDir, get } = await serve(t)
   await writeSession(configDir, 'p', S, [assistant({ id: 'a' })])

@@ -508,7 +508,7 @@ export async function drawPane($: EngineInterface, e: any) {
   const retry = <Button key="retry" label="重試" onPress={() => load($)} />
   const note = (...children: any[]) => <Box flexDirection="column" alignItems="flex-start" gap="sm" padding={1}>{children}</Box>
   if (!now?.data) return now?.error ? note(<Text weight="semibold">無法讀取用量</Text>, <Text dimColor>{now.error}</Text>, retry) : note(<Text dimColor>讀取中…</Text>)
-  const { report, band } = now.data
+  const { report, band, version } = now.data
   if (report.isEmpty) return note(<Text weight="semibold">這個 session 還沒有紀錄</Text>, <Text dimColor>送出第一則訊息後，這裡會自動更新。</Text>, now.error !== undefined && retry)
 
   const paths = pathsOf(v)
@@ -521,7 +521,7 @@ export async function drawPane($: EngineInterface, e: any) {
     <Box flexDirection="column" gap="lg" width="100%" padding={s.isTerminal ? 0 : 1}>
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md" width="100%">
         <Box flexShrink={1} minWidth={0}><Text size="heading" weight="semibold" wrap="truncate-end">{report.title ?? '未命名的 session'}</Text></Box>
-        <Box flexShrink={0}>{muted(s, `更新於 ${time(report.updatedAt)}`)}</Box>
+        <Box flexShrink={0}>{muted(s, join(version && `v${version}`, `更新於 ${time(report.updatedAt)}`))}</Box>
       </Box>
       {now.error !== undefined && (
         <Box flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">

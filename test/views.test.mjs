@@ -35,6 +35,13 @@ test('從未讀到紀錄時，總覽、費用和代理都顯示「—」，不�
   assert.doesNotMatch(root.textContent, /上次的數字/)
 })
 
+test('網頁標題區顯示版本號，舊資料沒有版本時不顯示', () => {
+  const state = stateOf([agent('m', emptyTotals())])
+  assert.doesNotMatch(textOf(header, state), /v\d|undefined/)
+  state.data.version = '1.2.3'
+  assert.match(textOf(header, state), /v1\.2\.3/)
+})
+
 test('讀取失敗分成「上次的數字」和「從未讀到」，資料夾讀不到也要說明', () => {
   const state = stateOf([agent('m', emptyTotals()), agent('舊的', emptyTotals(), { isStale: true }), agent('沒讀到', null)], { isPartial: true })
   const text = textOf(header, state)

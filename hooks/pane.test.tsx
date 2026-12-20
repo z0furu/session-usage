@@ -82,7 +82,7 @@ function world(on: On, over: { report?: () => any; fetch?: (url: string) => any;
     if (said) return said
     const part = /\/api\/(?:session\/[^/?]+\/)?([a-z]+)(?=\?)/.exec(e.url.replace(/session\/[^/?]+(\?|$)/, ''))?.[1]
     if (part) return ok(PARTS[part])
-    return e.url.includes('rev=r1') ? { value: { status: 304, ok: false, headers: {}, text: '' } } : ok({ rev: 'r1', report: over.report?.() ?? report(), band: null })
+    return e.url.includes('rev=r1') ? { value: { status: 304, ok: false, headers: {}, text: '' } } : ok({ rev: 'r1', version: '1.2.3', report: over.report?.() ?? report(), band: null })
   })
   return seen
 }
@@ -99,7 +99,7 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
     const seen = world(on)
     const ui = await open($, seen.clock, surface)
     const said = await words(ui)
-    for (const part of ['測試標題', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', '每次對話的費用', '最貴的一次 $2.20', '7. 輸入 7', '重建快取 $2.16（距上一個請求 21h54m）']) expect(said).toContain(part)
+    for (const part of ['測試標題', 'v1.2.3 · 更新於', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', '每次對話的費用', '最貴的一次 $2.20', '7. 輸入 7', '重建快取 $2.16（距上一個請求 21h54m）']) expect(said).toContain(part)
     expect([...seen.tokens]).toEqual(['Bearer secret'])
     for (const [tab, part] of [['agents', '任務 a2'], ['tools', 'Read'], ['turns', '輸入 30'], ['turns', '對話（30）'], ['events', '指令 2'], ['events', '第 1 次對話']]) {
       await ui.press({ key: `tab-${tab}` })
