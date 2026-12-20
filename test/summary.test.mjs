@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
+import { modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
 
 const totals = (over = {}) => ({ requests: 3, up: 1000, down: 50, usd: 1, unpriced: {}, tokens: { cacheRead: 900 }, ...over })
 const agent = (id, over = {}) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', status: 'running', isStale: false, totals: totals(), sinceCompact: null, ...over })
@@ -47,4 +47,13 @@ test('代理清單：執行中的在前面，完成的收合成一列', () => {
   assert.deepEqual(shown.map(r => r.group ? [r.group, r.count, r.depth] : [r.agent.id, r.depth]), [['m', 0], ['b', 1], ['done:m', 2, 1]])
   const open = [...rowsOf(agents, () => true)]
   assert.deepEqual(open.filter(r => r.agent).map(r => r.agent.id), ['m', 'b', 'a', 'c'])
+})
+
+test('模型名稱帶上 effort，快速模式和顧問另外標示', () => {
+  const it = { model: 'claude-opus-5-5', effort: null, isFast: false, isAdvisor: false }
+  assert.deepEqual([it, { ...it, effort: 'high' }, { ...it, effort: 'high', isFast: true }, { ...it, isAdvisor: true }].map(modelLabel), ['Opus 5.5', 'Opus 5.5 high', 'Opus 5.5 high（快速）', 'Opus 5.5（顧問）'])
+})
+
+test('說明費用有多少來自子代理和子程序', () => {
+  assert.deepEqual([{ usd: 2, othersUsd: 0 }, { usd: 2, othersUsd: 0.5 }, { usd: 2, othersUsd: 2 }, { usd: null, othersUsd: null }].map(modelSource), [null, '子代理和另外開的 Claude 占 $0.50', '都是子代理或另外開的 Claude', null])
 })

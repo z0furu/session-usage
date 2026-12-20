@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { PaneTab, PaneView } from '../types'
 import { cost, count, duration, modelName, percent, rebuild, time, tokens, usd } from '../web/format.js'
-import { COST_KINDS, EVENT_KINDS, labelOf, noticesOf, openingLabel, openingNotes, rowsOf, scopeOf, summaryOf, turnOf, upOf } from '../web/summary.js'
+import { COST_KINDS, EVENT_KINDS, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
 import { segmentsOf } from './band'
 import type { Segment } from './band'
 import { barsSvg, COLORS, sparkOf } from './chart'
@@ -171,31 +171,39 @@ function costs(s: Scene) {
   const kinds = COST_KINDS.filter(([kind]) => total.usdByKind[kind] > 0 || total.tokens[kind] > 0)
   const most = Math.max(...kinds.map(([kind]) => total.usdByKind[kind]), 1e-9)
   const unpriced = Object.entries(total.unpriced)
-  const models = (Object.entries(total.byModel) as [string, any][]).sort((a, b) => (b[1].usd ?? 0) - (a[1].usd ?? 0))
-  return [
-    section(
-      s,
-      '費用',
-      muted(s, `估算 ${cost(total)}，${official === null ? '紀錄裡沒有完整的官方計數。' : `官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高。`}`),
-      kinds.map(([kind, label]) => (
-        <Box flexDirection="column" gap="xs" width="100%">
-          {line(s, <Text wrap="truncate-end">{label}<Text dimColor size="footnote">{`  ${kind === 'webSearch' ? `${count(total.webSearches)} 次` : tokens(total.tokens[kind])}`}</Text></Text>, `${usd(total.usdByKind[kind])} · ${percent(total.usd > 0 ? total.usdByKind[kind] / total.usd : null)}`)}
-          {bar(s, total.usdByKind[kind] / most)}
-        </Box>
-      )),
-      unpriced.length > 0 && <Text color="warning" size="footnote">{`未計價（沒有公布價格，不含在估算內）：${unpriced.map(([m, n]) => `${m} ${n} 個請求`).join('、')}`}</Text>,
-    ),
-    section(
-      s,
-      '模型',
-      models.map(([m, t]) => (
-        <Box flexDirection="column" width="100%">
-          {line(s, modelName(m), t.usd === null ? '未計價' : usd(t.usd))}
-          {muted(s, join(`${count(t.requests)} 個請求`, `↑${tokens(upOf(t.tokens))}`, `↓${tokens(t.tokens.output)}`))}
-        </Box>
-      )),
-    ),
-  ]
+  return section(
+    s,
+    '費用',
+    muted(s, `估算 ${cost(total)}，${official === null ? '紀錄裡沒有完整的官方計數。' : `官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高。`}`),
+    kinds.map(([kind, label]) => (
+      <Box flexDirection="column" gap="xs" width="100%">
+        {line(s, <Text wrap="truncate-end">{label}<Text dimColor size="footnote">{`  ${kind === 'webSearch' ? `${count(total.webSearches)} 次` : tokens(total.tokens[kind])}`}</Text></Text>, `${usd(total.usdByKind[kind])} · ${percent(total.usd > 0 ? total.usdByKind[kind] / total.usd : null)}`)}
+        {bar(s, total.usdByKind[kind] / most)}
+      </Box>
+    )),
+    unpriced.length > 0 && <Text color="warning" size="footnote">{`未計價（沒有公布價格，不含在估算內）：${unpriced.map(([m, n]) => `${m} ${n} 個請求`).join('、')}`}</Text>,
+  )
+}
+
+/** 每種模型與 effort 的組合花了多少，看得出錢主要花在哪一種設定、平均一次對話多少。 */
+function models(s: Scene) {
+  const { Box, Text } = s.ui
+  const all = (s.activity?.models ?? []) as any[]
+  if (all.length === 0) return false
+  const { total } = scopeOf(s.report, s.v.isChain) as any
+  const most = Math.max(...all.map(m => m.usd ?? 0), 1e-9)
+  return section(
+    s,
+    '模型與 effort',
+    muted(s, 'effort 是 Claude 思考的深度。平均費用也受任務大小影響，要拿相近的工作比較。'),
+    ...batch(s, 'models', all, m => (
+      <Box flexDirection="column" gap="xs" width="100%">
+        {line(s, <Text wrap="truncate-end">{modelLabel(m)}<Text dimColor size="footnote">{m.turns > 0 ? `  ${count(m.turns)} 次對話` : ''}</Text></Text>, m.usd === null ? '未計價' : `${usd(m.usd)} · ${percent(total?.usd > 0 ? m.usd / total.usd : null)}`)}
+        {bar(s, (m.usd ?? 0) / most)}
+        {muted(s, join(m.perTurn !== null && `平均每次對話 ${usd(m.perTurn)}`, `${count(m.requests)} 個請求`, `↑${tokens(m.up)} ↓${tokens(m.down)}`, modelSource(m)))}
+      </Box>
+    )),
+  )
 }
 
 const COLUMNS = { least: 12, most: 60 }
@@ -261,7 +269,7 @@ function agents(s: Scene) {
     return (
       <Box flexDirection="column" width="100%" paddingLeft={indent}>
         {line(s, <Text wrap="truncate-end"><Text color={color}>{mark}</Text>{` ${labelOf(a)}`}<Text dimColor size="footnote">{`  ${label}`}</Text></Text>, cost(a.totals))}
-        {muted(s, join(modelName(a.model) + (a.effort ? ` ${a.effort}` : ''), a.kind === 'subprocess' ? '子程序' : a.kind === 'subagent' && a.name, `↑${tokens(a.totals?.up)} ↓${tokens(a.totals?.down)}`, `${count(a.totals?.requests)} 個請求`, `${count(a.totals && more?.tools)} 次工具`, more?.shells > 0 && `${more.shells} 個背景 shell`, `Context ${tokens(a.context)}`, size && `派工 ${about(size.dispatch)}／回報 ${size.report === null ? '—' : about(size.report)}`))}
+        {muted(s, join(modelName(a.model) + (a.effort ? ` ${a.effort}` : ''), a.kind === 'subprocess' ? '另外開的 Claude' : a.kind === 'subagent' && a.name, `↑${tokens(a.totals?.up)} ↓${tokens(a.totals?.down)}`, `${count(a.totals?.requests)} 個請求`, `${count(a.totals && more?.tools)} 次工具`, more?.shells > 0 && `${more.shells} 個背景 shell`, `Context ${tokens(a.context)}`, size && `派工 ${about(size.dispatch)}／回報 ${size.report === null ? '—' : about(size.report)}`))}
       </Box>
     )
   }
@@ -372,7 +380,7 @@ function events(s: Scene) {
   )
 }
 
-const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), openings(s), turnCosts(s), costs(s)], agents, tools: toolUse, turns, events }
+const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), openings(s), turnCosts(s), models(s), costs(s)], agents, tools: toolUse, turns, events }
 
 /** 最小化成小工具時只顯示重點，按鈕在那裡不一定按得到。 */
 function glance({ ui: { Box, Text }, report, band, v }: Scene) {

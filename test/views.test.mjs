@@ -114,3 +114,12 @@ test('開場內容列出各部分與項目的費用，沒用到的標示出來�
   for (const part of [/占總費用 50%/, /skill 清單/, /1 個 MCP 伺服器或 skill 這次沒用到/, /\$0\.75/]) assert.match(text, part)
   assert.equal(text.match(/沒用到/g).length, 2)
 })
+
+test('費用依模型與 effort 列出；活動資料還沒載入時不顯示', () => {
+  const state = stateOf([agent('m', emptyTotals())])
+  assert.doesNotMatch(textOf(cost, state), /依模型與 effort/)
+  state.data.report.total.usd = 4
+  state.activity.models = [{ model: 'claude-opus-5-5', effort: 'high', isFast: false, isAdvisor: false, turns: 2, requests: 8, up: 1000, down: 50, usd: 3, perTurn: 1.5, othersUsd: 3 }]
+  const text = textOf(cost, state)
+  for (const part of [/依模型與 effort（1）/, /Opus 5\.5 high/, /\$1\.50/, /\$3\.00/, /75%/, /都是子代理或另外開的 Claude/]) assert.match(text, part)
+})

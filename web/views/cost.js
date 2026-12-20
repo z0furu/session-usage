@@ -1,6 +1,6 @@
 import { card, fold, h, table } from '../dom.js'
-import { cost as costOf, count, modelName, percent, tokens, usd } from '../format.js'
-import { COST_KINDS, labelOf, scopeOf, upOf } from '../summary.js'
+import { cost as costOf, count, percent, tokens, usd } from '../format.js'
+import { COST_KINDS, labelOf, modelLabel, modelSource, scopeOf } from '../summary.js'
 
 const number = (label, of) => ({ label, of, isNumber: true })
 
@@ -10,12 +10,12 @@ export function render(root, state) {
   const most = Math.max(...Object.values(total.usdByKind), 1e-9)
   const unpriced = Object.entries(total.unpriced)
   const amountOf = kind => (kind === 'webSearch' ? `${count(total.webSearches)} 次` : tokens(total.tokens[kind]))
-  const models = Object.entries(total.byModel).sort((a, b) => (b[1].usd ?? 0) - (a[1].usd ?? 0))
+  const models = state.activity?.models ?? []
   const priced = agents.filter(a => a.totals).sort((a, b) => b.totals.usd - a.totals.usd)
   root.replaceChildren(
     card(
       '費用',
-      h('p', { class: 'muted' }, `估算 ${costOf(total)}　`, official === null ? '紀錄裡沒有完整的官方計數。' : [`官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高`, agents.some(a => a.kind === 'subprocess') && '；但不含子程序的費用', '。']),
+      h('p', { class: 'muted' }, `估算 ${costOf(total)}　`, official === null ? '紀錄裡沒有完整的官方計數。' : [`官方計數 ${usd(official)}。官方計數包含沒留在紀錄裡的背景請求，通常略高`, agents.some(a => a.kind === 'subprocess') && '；但不含另外開的 Claude 的費用', '。']),
       h(
         'div',
         { class: 'bars' },
@@ -31,12 +31,22 @@ export function render(root, state) {
         }),
       ),
       unpriced.length > 0 && h('p', { class: 'notice' }, `未計價（沒有公布價格，不含在估算內）：${unpriced.map(([m, n]) => `${m} ${n} 個請求`).join('、')}`),
-      fold(
+      models.length > 0 && fold(
         state,
         'cost-model',
-        `依模型（${models.length}）`,
+        `依模型與 effort（${models.length}）`,
         table(
-          [{ label: '模型', of: ([m]) => modelName(m) }, number('請求', ([, t]) => count(t.requests)), number('↑', ([, t]) => tokens(upOf(t.tokens))), number('↓', ([, t]) => tokens(t.tokens.output)), number('費用', ([, t]) => (t.usd === null ? '未計價' : usd(t.usd)))],
+          [
+            { label: '模型與 effort', of: m => modelLabel(m) },
+            number('對話', m => count(m.turns)),
+            number('請求', m => count(m.requests)),
+            number('↑', m => tokens(m.up)),
+            number('↓', m => tokens(m.down)),
+            number('平均每次對話', m => usd(m.perTurn)),
+            number('費用', m => (m.usd === null ? '未計價' : usd(m.usd))),
+            number('占比', m => percent(m.usd !== null && total.usd > 0 ? m.usd / total.usd : null)),
+            { label: '', of: m => modelSource(m) ?? '' },
+          ],
           models,
         ),
       ),

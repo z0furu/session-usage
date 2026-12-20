@@ -1,6 +1,6 @@
 // 網頁和 Claude Code 面板共用的計算，兩邊才會顯示同樣的數字。不碰畫面。
 
-import { count, percent, tokens, usd } from './format.js'
+import { count, modelName, percent, tokens, usd } from './format.js'
 
 export const COST_KINDS = [
   ['input', '輸入'],
@@ -19,7 +19,7 @@ const OPENING_PARTS = {
   skills: 'skill 清單',
   custom_agents: '子代理清單',
   unsplit: '未分類（含第一則訊息）',
-  others: '子代理和子程序',
+  others: '子代理和另外開的 Claude',
 }
 export const openingLabel = id => OPENING_PARTS[id] ?? id
 
@@ -32,17 +32,20 @@ export function openingNotes(opening, total) {
   }
 }
 
+/** 例如「Opus 5.5 high（快速）」。 */
+export const modelLabel = m => `${modelName(m.model)}${m.effort ? ` ${m.effort}` : ''}${m.isFast ? '（快速）' : ''}${m.isAdvisor ? '（顧問）' : ''}`
+
+/** 這個模型的費用有多少來自子代理和子程序；都是主代理用的時候是 `null`。 */
+export const modelSource = ({ usd: all, othersUsd }) => (othersUsd > 0 ? (othersUsd === all ? '都是子代理或另外開的 Claude' : `子代理和另外開的 Claude 占 ${usd(othersUsd)}`) : null)
+
 export const EVENT_KINDS = { user: '輸入', reply: '回覆', tool: '工具', mcp: 'MCP', skill: 'skill', agent: '子代理', hook: 'hook', compact: '壓縮' }
 export const MARK_KINDS = [['compact', '壓縮'], ['agent', '子代理'], ['shell', '背景 shell']]
-const AGENT_KINDS = { main: '主代理', subagent: '子代理', subprocess: '子程序' }
+const AGENT_KINDS = { main: '主代理', subagent: '子代理', subprocess: '另外開的 Claude' }
 
 export const labelOf = a => (a.kind === 'main' ? '主代理' : (a.description ?? a.name ?? `${AGENT_KINDS[a.kind]} ${a.id.slice(0, 8)}`))
 
 /** 事件屬於第幾次對話。 */
 export const turnOf = n => (n === 0 ? '第一次輸入之前' : `第 ${n} 次對話`)
-
-/** 一個模型送出的 token，包含快取。 */
-export const upOf = t => t.input + t.cacheRead + t.cacheWrite5m + t.cacheWrite1h
 
 /** 目前 session，或包含 `/clear` 之前的段落。 */
 export const scopeOf = (report, isChain) =>

@@ -32,6 +32,11 @@ const ACTIVITY = {
   shells: [], usage: { tools: [{ name: 'Read', count: 7, errors: 1, input: 100, result: 900 }], mcp: [], skills: [] },
   away: { longestMs: 60_000, medianMs: 30_000, count: 2 }, handoffs: { a1: { dispatch: 100, report: 200 } }, counts: { [SID]: { tools: 7, shells: 0 } },
 }
+const MODELS = [
+  { model: 'claude-opus-5-5', effort: 'high', isFast: false, isAdvisor: false, turns: 2, requests: 8, up: 1_200_000, down: 15_000, usd: 2.8, perTurn: 1.4, othersUsd: 0.7 },
+  { model: 'claude-opus-5-5', effort: 'medium', isFast: false, isAdvisor: false, turns: 5, requests: 4, up: 300_000, down: 5000, usd: 0.7, perTurn: 0.14, othersUsd: 0 },
+  { model: 'claude-new', effort: null, isFast: false, isAdvisor: false, turns: 0, requests: 1, up: 10, down: 5, usd: null, perTurn: null, othersUsd: null },
+]
 const OPENING = {
   tokens: 67_000, usd: 1.4, unpriced: {}, unused: { count: 2, tokens: 12_000, usd: 0.25 },
   parts: [
@@ -79,7 +84,7 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
     const seen = world(on)
     const ui = await open($, seen.clock, surface)
     const said = await words(ui)
-    for (const part of ['測試標題', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', 'Opus 5.5', '每次對話的費用', '最貴的一次 $2.20', '7. 輸入 7', '重建快取 $2.16（距上一個請求 21h54m）']) expect(said).toContain(part)
+    for (const part of ['測試標題', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', '每次對話的費用', '最貴的一次 $2.20', '7. 輸入 7', '重建快取 $2.16（距上一個請求 21h54m）']) expect(said).toContain(part)
     expect([...seen.tokens]).toEqual(['Bearer secret'])
     for (const [tab, part] of [['agents', '任務 a2'], ['tools', 'Read'], ['turns', '輸入 30'], ['turns', '對話（30）'], ['events', '指令 2'], ['events', '第 1 次對話']]) {
       await ui.press({ key: `tab-${tab}` })
@@ -108,7 +113,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening: OPENING }) : undefined) })
     const ui = await open($, seen.clock, surface)
     const said = await words(ui)
-    for (const part of ['開場內容的費用', '67.0k', '占總費用 40%', 'MCP 工具', '$0.54 · 15%', '子代理和子程序', '3 個', '2 個 MCP 伺服器或 skill 這次沒用到', '$0.25']) expect(said).toContain(part)
+    for (const part of ['開場內容的費用', '67.0k', '占總費用 40%', 'MCP 工具', '$0.54 · 15%', '子代理和另外開的 Claude', '3 個', '2 個 MCP 伺服器或 skill 這次沒用到', '$0.25']) expect(said).toContain(part)
     expect(said).not.toContain('idle 伺服器')
     await ui.press({ key: 'opening:mcp_tools' })
     const opened = await words(ui)
@@ -118,6 +123,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(opened.match(/沒用到 · /g)).toHaveLength(1)
     await ui.press({ key: 'opening:mcp_tools' })
     expect(await words(ui)).not.toContain('idle 伺服器')
+    await ui.unmount()
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：依模型與 effort 列出對話數、費用和平均`, async ($, on) => {
+    const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, models: MODELS }) : undefined) })
+    const ui = await open($, seen.clock, surface)
+    const said = await words(ui)
+    for (const part of ['模型與 effort', 'Opus 5.5 high', '2 次對話', '$2.80 · 80%', '平均每次對話 $1.40 · 8 個請求 · ↑1.2m ↓15.0k · 子代理和另外開的 Claude 占 $0.70', 'Opus 5.5 medium', '平均每次對話 $0.14', 'claude-new', '未計價']) expect(said).toContain(part)
+    expect(said).not.toContain('claude-new  0 次對話')
     await ui.unmount()
   })
 }

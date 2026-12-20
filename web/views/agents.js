@@ -28,7 +28,7 @@ const cells = (a, state) => COLUMNS.map(([label, of], n) => h('td', { class: n >
 
 function agentRow(state, { agent: a, children, depth }) {
   const shells = state.activity?.counts[a.id]?.shells
-  const note = [a.kind === 'subprocess' ? '子程序' : a.kind === 'subagent' && a.name, children > 0 && `派出 ${children} 個`, shells > 0 && `${shells} 個背景 shell`].filter(Boolean).join(' · ')
+  const note = [a.kind === 'subprocess' ? '另外開的 Claude' : a.kind === 'subagent' && a.name, children > 0 && `派出 ${children} 個`, shells > 0 && `${shells} 個背景 shell`].filter(Boolean).join(' · ')
   return h('tr', null, h('th', { scope: 'row', style: { '--depth': depth } }, h('span', { class: 'name' }, labelOf(a)), note && h('small', null, note)), ...cells(a, state), h('td', { 'data-label': '狀態' }, statusOf(a)))
 }
 

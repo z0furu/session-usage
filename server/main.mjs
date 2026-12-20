@@ -70,7 +70,7 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
   const openingOf = async a => a.opening(new Map(await Promise.all(a.agents.filter(x => x.kind === 'main').map(async x => [x.id, await snapshotOf(x.id)]))))
 
   const parts = {
-    activity: async a => ({ turns: a.turns(), timeline: a.timeline(TIMELINE_BINS), shells: a.shells(), usage: a.usage(), away: a.away(), handoffs: a.handoffs(), counts: a.counts(), opening: await openingOf(a) }),
+    activity: async a => ({ turns: a.turns(), models: a.models(), timeline: a.timeline(TIMELINE_BINS), shells: a.shells(), usage: a.usage(), away: a.away(), handoffs: a.handoffs(), counts: a.counts(), opening: await openingOf(a) }),
     events: (a, query) => {
       const limit = Number.parseInt(query.get('limit'), 10)
       return a.events({ agent: query.get('agent'), kind: query.get('kind'), before: query.get('before'), limit: limit > 0 ? Math.min(limit, PAGE_SIZE) : PAGE_SIZE })

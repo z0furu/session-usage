@@ -278,6 +278,36 @@ export class Activity {
     return turns[0].requests === 0 && turns[0].tools === 0 ? turns.slice(1) : turns
   }
 
+  /**
+   * 依模型與 effort 分組的用量，費用高的在前。快速模式和顧問的計費方式不同，各自一組。
+   * `turns` 是用到這個組合的對話數，`perTurn` 是平均每次對話的費用；第一次輸入之前的請求都不計入這兩項。
+   * `othersUsd` 是子代理和子程序的部分。沒有公布價格時費用都是 `null`。
+   */
+  models() {
+    const groups = new Map()
+    for (const { kind, requests } of this.agents) {
+      for (const r of requests.values()) {
+        const key = JSON.stringify([r.model, r.effort, r.isFast, r.isAdvisor])
+        const sum = groups.get(key) ?? { model: r.model, effort: r.effort, isFast: r.isFast, isAdvisor: r.isAdvisor, seen: new Set(), requests: 0, up: 0, down: 0, usd: null, turnsUsd: 0, othersUsd: null }
+        groups.set(key, sum)
+        const turn = this.#turnAt(r.ts)
+        if (turn > 0) sum.seen.add(turn)
+        sum.requests++
+        sum.up += promptOf(r.tokens)
+        sum.down += r.tokens.output
+        const cost = costOf(r)
+        if (!cost) continue
+        const usd = Object.values(cost).reduce((a, b) => a + b, 0)
+        sum.usd = (sum.usd ?? 0) + usd
+        sum.othersUsd = (sum.othersUsd ?? 0) + (kind === 'main' ? 0 : usd)
+        if (turn > 0) sum.turnsUsd += usd
+      }
+    }
+    return [...groups.values()]
+      .map(({ seen, turnsUsd, ...m }) => ({ ...m, turns: seen.size, perTurn: m.usd === null || seen.size === 0 ? null : turnsUsd / seen.size }))
+      .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || b.requests - a.requests)
+  }
+
   events({ agent, kind, before, limit = 200 }) {
     const all = []
     for (const { id, log } of this.agents) {

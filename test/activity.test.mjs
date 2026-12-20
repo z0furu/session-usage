@@ -306,3 +306,47 @@ test('沒有請求時沒有開場費用；沒有公布價格時費用是 null，
   assert.equal(parts[0].tokens, 50)
   assert.deepEqual(unused, { count: 1, tokens: 50, usd: null })
 })
+
+test('依模型與 effort 分組，列出對話數、請求數、費用和平均', () => {
+  const main = [
+    say(1, '一'), ask(1.1, 'a', undefined, { effort: 'medium' }), ask(1.2, 'b', undefined, { effort: 'medium' }),
+    say(2, '二'), ask(2.1, 'c', undefined, { effort: 'high' }),
+    say(3, '三'), ask(3.1, 'd', undefined, { effort: 'medium' }),
+  ]
+  const helper = agent('x', [ask(2.2, 'e', undefined, { effort: 'medium' }), ask(2.3, 'f', undefined, { model: 'claude-haiku-5-5' })], { kind: 'subagent', parentId: 'm' })
+  const activity = new Activity([agent('m', main), helper])
+  const models = activity.models()
+  assert.deepEqual(
+    models.map(m => [m.model, m.effort, m.turns, m.requests, m.up, m.down]),
+    [['claude-opus-5-5', 'medium', 3, 4, 444, 4000], ['claude-opus-5-5', 'high', 1, 1, 111, 1000], ['claude-haiku-5-5', null, 1, 1, 111, 1000]],
+  )
+  const [medium, high, haiku] = models
+  assert.ok(Math.abs(medium.perTurn - medium.usd / 3) < 1e-12)
+  assert.ok(Math.abs(medium.othersUsd - medium.usd / 4) < 1e-12)
+  assert.equal(high.othersUsd, 0)
+  assert.equal(haiku.othersUsd, haiku.usd)
+  const total = activity.agents.reduce((n, a) => n + totalsOf(a.requests).usd, 0)
+  assert.ok(Math.abs(models.reduce((n, m) => n + m.usd, 0) - total) < 1e-12)
+})
+
+test('第一次輸入之前的請求計入費用，但不算一次對話，也不影響平均', () => {
+  const [only] = of([ask(0, 'before'), say(1, '一'), ask(1.1, 'a')]).models()
+  assert.deepEqual([only.turns, only.requests], [1, 2])
+  assert.ok(Math.abs(only.perTurn - only.usd / 2) < 1e-12)
+  const [none] = of([ask(0, 'before')]).models()
+  assert.deepEqual([none.turns, none.perTurn], [0, null])
+})
+
+test('快速模式和顧問模型各自一列，沒有價格的模型費用是空值', () => {
+  const advisor = { usage: { iterations: [{ type: 'advisor_message', model: 'claude-opus-5-5', input_tokens: 5, output_tokens: 7 }] } }
+  const models = of([say(1, '一'), ask(1.1, 'a'), ask(1.2, 'b', undefined, { usage: { speed: 'fast' } }), ask(1.3, 'c', undefined, advisor), ask(1.4, 'd', undefined, { model: 'claude-new' })]).models()
+  assert.equal(models.length, 4)
+  const find = key => models.find(m => m[key])
+  assert.equal(find('isFast').requests, 1)
+  assert.deepEqual([find('isAdvisor').requests, find('isAdvisor').up, find('isAdvisor').down], [1, 5, 7])
+  assert.deepEqual([models.at(-1).model, models.at(-1).usd, models.at(-1).perTurn, models.at(-1).requests], ['claude-new', null, null, 1])
+})
+
+test('沒有請求時沒有任何模型', () => {
+  assert.deepEqual(of([say(1, '一')]).models(), [])
+})
