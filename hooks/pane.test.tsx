@@ -390,6 +390,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(seen.urls.at(-1)).toContain('/api/history?days=30')
     const said = await words(ui)
     for (const part of ['$400.00', '303 個 session', '6,666 個請求', '每週的費用', '12/7 起', '$116.00', 'app', '204 個 session', '$300.00 · 75%', '沒有指定資料夾', '最貴的 31 個（共 303 個）占 69%', '最貴的工作', '$40.00 · 10%', '開場內容', '$160.00 · 40%', '模型與 effort：主代理', 'Opus 5.5 high', '$320.00 · 80%', '模型與 effort：子代理和另外開的 Claude', 'Sonnet 5.5 medium', '$80.00 · 20%']) expect(said).toContain(part)
+    // 最近的排最上面。
+    expect(said).toMatch(/12\/14 起[^]*12\/7 起/)
     // 沒有用量的項目不列，沒有用量的那一週是「—」。
     expect(said).not.toContain('重建快取')
     expect(said).not.toContain('$0.00')

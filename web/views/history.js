@@ -67,7 +67,7 @@ function contents(state, data) {
     h('p', { class: 'muted' }, `估算 ${cost(data.total)}　${sessionsOf(data)}　${count(data.total.requests)} 個請求　↑${tokens(data.total.up)} ↓${tokens(data.total.down)}`),
     data.days === 0 && notes.from && h('p', { class: 'muted' }, notes.from),
     h('h3', null, data.unit === 'day' ? '每天的費用' : '每週的費用'),
-    bars(data.periods.slice(-PERIODS_SHOWN).map(p => ({ ...p, label: periodLabel(p.start, data.unit), text: p.requests > 0 ? cost(p) : '—' }))),
+    bars(data.periods.slice(-PERIODS_SHOWN).reverse().map(p => ({ ...p, label: periodLabel(p.start, data.unit), text: p.requests > 0 ? cost(p) : '—' }))),
     h('h3', null, '花在哪些專案'),
     bars(data.projects.map(p => ({ ...p, label: projectLabel(p.name), note: sessionsOf(p) }))),
     h('h3', null, '最貴的 session'),

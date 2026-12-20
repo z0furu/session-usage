@@ -296,7 +296,7 @@ function history(s: Scene) {
     </Box>
   )
   const mostOf = (list: any[]) => Math.max(...list.map(x => x.usd), 1e-9)
-  const periods = all.periods.slice(-PERIODS_SHOWN)
+  const periods = all.periods.slice(-PERIODS_SHOWN).reverse()
   const kinds = HISTORY_KINDS.filter(([kind]: any) => all.kinds[kind] > 0)
   return [
     section(
