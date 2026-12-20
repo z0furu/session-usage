@@ -238,7 +238,9 @@ claude plugin marketplace remove session-usage
 claude plugin marketplace add ~/Project/session-usage
 ```
 
-這樣外掛會直接讀取該資料夾，改完開新的 session 就會生效。發布新版時要提高 `.claude-plugin/plugin.json` 的 `version`，其他電腦才會更新。
+這樣外掛會直接讀取該資料夾，改完開新的 session 就會生效。
+
+分支、版本號和發版的做法見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ```bash
 npm test
