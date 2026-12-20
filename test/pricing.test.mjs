@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { costOf } from '../core/pricing.mjs'
+import { costOf, prefixUsdOf } from '../core/pricing.mjs'
 
 const M = 1_000_000
 const NONE = { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0 }
@@ -48,4 +48,22 @@ test('快速模式依倍率計價，沒有公布快速價格的模型視為沒�
 
 test('美國區域的 token 乘 1.1，網頁搜尋每次 0.01 且不加乘', () => {
   near(costOf(request('claude-opus-5-5', { input: M }, { isUS: true, webSearches: 3 })), { input: 4.4, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, webSearch: 0.03 })
+})
+
+test('開頭一段內容的費用，依快取讀取、快取寫入、一般輸入的順序計算', () => {
+  const request = { model: 'claude-opus-5-5', webSearches: 0, tokens: { input: 1000, cacheRead: 10_000, cacheWrite5m: 0, cacheWrite1h: 20_000, output: 500 } }
+  const near = (n, usd) => assert.ok(Math.abs(prefixUsdOf(request, n) - usd) < 1e-9, `${n}：${prefixUsdOf(request, n)}`)
+  near(0, 0)
+  near(5000, 0.001)
+  near(10_000, 0.002)
+  near(15_000, 0.002 + 0.04)
+  near(30_500, 0.002 + 0.16 + 0.002)
+  // 比整個請求還長時，最多就是整個請求的輸入費用，不含輸出。
+  near(999_999, 0.002 + 0.16 + 0.004)
+})
+
+test('兩種快取寫入並存時依比例計算；沒有價格時是 null', () => {
+  const tokens = { input: 0, cacheRead: 0, cacheWrite5m: 10_000, cacheWrite1h: 10_000, output: 0 }
+  assert.ok(Math.abs(prefixUsdOf({ model: 'claude-opus-5-5', webSearches: 0, tokens }, 10_000) - (0.025 + 0.04)) < 1e-9)
+  assert.equal(prefixUsdOf({ model: 'claude-none-9', webSearches: 0, tokens }, 10_000), null)
 })

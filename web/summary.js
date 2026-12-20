@@ -1,5 +1,7 @@
 // 網頁和 Claude Code 面板共用的計算，兩邊才會顯示同樣的數字。不碰畫面。
 
+import { count, percent, tokens, usd } from './format.js'
+
 export const COST_KINDS = [
   ['input', '輸入'],
   ['cacheRead', '快取讀取'],
@@ -8,6 +10,28 @@ export const COST_KINDS = [
   ['output', '輸出'],
   ['webSearch', '網頁搜尋'],
 ]
+const OPENING_PARTS = {
+  system_prompt: '系統說明',
+  system_tools: '內建工具',
+  mcp_tools: 'MCP 工具',
+  mcp_instructions: 'MCP 伺服器說明',
+  memory_files: 'CLAUDE.md 與記憶',
+  skills: 'skill 清單',
+  custom_agents: '子代理清單',
+  unsplit: '未分類（含第一則訊息）',
+  others: '子代理和子程序',
+}
+export const openingLabel = id => OPENING_PARTS[id] ?? id
+
+/** 開場內容的兩句說明：占了多少，以及有多少這次沒用到（沒有時是 `null`）。 */
+export function openingNotes(opening, total) {
+  const { unused } = opening
+  return {
+    about: `開始對話前就占用的內容，${opening.tokens === null ? '' : `約 ${tokens(opening.tokens)} token，`}每個請求都會重新計費。${opening.usd === null || !(total?.usd > 0) ? '' : `占總費用 ${percent(opening.usd / total.usd)}。`}`,
+    unused: unused.count > 0 ? `${count(unused.count)} 個 MCP 伺服器或 skill 這次沒用到，約 ${tokens(unused.tokens)} token${unused.usd === null ? '' : `、${usd(unused.usd)}`}。平常也用不到的可以停用，之後新開的 session 就不會載入。` : null,
+  }
+}
+
 export const EVENT_KINDS = { user: '輸入', reply: '回覆', tool: '工具', mcp: 'MCP', skill: 'skill', agent: '子代理', hook: 'hook', compact: '壓縮' }
 export const MARK_KINDS = [['compact', '壓縮'], ['agent', '子代理'], ['shell', '背景 shell']]
 const AGENT_KINDS = { main: '主代理', subagent: '子代理', subprocess: '子程序' }

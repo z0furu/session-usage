@@ -28,3 +28,21 @@ export function costOf({ model, tokens, webSearches, isFast, isUS }) {
     webSearch: webSearches * WEB_SEARCH_USD,
   }
 }
+
+/**
+ * 一個請求最前面 `size` 個 token 的費用；沒有公布價格時回傳 `null`。
+ * 快取只能從開頭連續讀取，所以開頭的內容依序是：快取讀取、快取寫入、一般輸入。
+ */
+export function prefixUsdOf(request, size) {
+  const cost = costOf(request)
+  if (!cost) return null
+  const t = request.tokens
+  let left = size
+  let usd = 0
+  for (const [tokens, price] of [[t.cacheRead, cost.cacheRead], [t.cacheWrite5m + t.cacheWrite1h, cost.cacheWrite5m + cost.cacheWrite1h], [t.input, cost.input]]) {
+    const taken = Math.min(left, tokens)
+    if (taken > 0) usd += (price * taken) / tokens
+    left -= taken
+  }
+  return usd
+}

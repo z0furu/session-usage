@@ -1,5 +1,8 @@
-/** `color` 沒有用在畫面上，保留給讀取快照的網頁。 */
-export type BandPart = { id: string; tokens: number; color: string; isOpening: boolean }
+/** 開場內容裡的一個項目。`key` 和 `names` 用來比對這次有沒有用過。 */
+export type BandItem = { key: string; name: string; tokens: number; names: string[] }
+
+/** `color` 沒有用在畫面上，保留給讀取快照的網頁。`items` 由大到小，沒有明細時省略。 */
+export type BandPart = { id: string; tokens: number; color: string; isOpening: boolean; items?: BandItem[] }
 
 /** 對話框上方 UI 的資料。沒有 `threshold` 代表自動壓縮已關閉。 */
 export type Band = {

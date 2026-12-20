@@ -65,8 +65,12 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
     return text
   }
 
+  /** 對話框上方 UI 存下的 Context 用量。還沒有或讀不到時是 `null`。 */
+  const snapshotOf = sid => readFile(join(own, 'context', `${sid}.json`), 'utf8').then(JSON.parse).catch(() => null)
+  const openingOf = async a => a.opening(new Map(await Promise.all(a.agents.filter(x => x.kind === 'main').map(async x => [x.id, await snapshotOf(x.id)]))))
+
   const parts = {
-    activity: a => ({ turns: a.turns(), timeline: a.timeline(TIMELINE_BINS), shells: a.shells(), usage: a.usage(), away: a.away(), handoffs: a.handoffs(), counts: a.counts() }),
+    activity: async a => ({ turns: a.turns(), timeline: a.timeline(TIMELINE_BINS), shells: a.shells(), usage: a.usage(), away: a.away(), handoffs: a.handoffs(), counts: a.counts(), opening: await openingOf(a) }),
     events: (a, query) => {
       const limit = Number.parseInt(query.get('limit'), 10)
       return a.events({ agent: query.get('agent'), kind: query.get('kind'), before: query.get('before'), limit: limit > 0 ? Math.min(limit, PAGE_SIZE) : PAGE_SIZE })
@@ -89,7 +93,7 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
         if (!Object.hasOwn(parts, part)) throw new HttpError(404, 'not found')
         return parts[part](reader.activity(url.searchParams.get('chain') === '1'), url.searchParams)
       }
-      const band = await readFile(join(own, 'context', `${sid}.json`), 'utf8').then(JSON.parse).catch(() => null)
+      const band = await snapshotOf(sid)
       const rev = createHash('sha256').update(JSON.stringify([report, band])).digest('base64url').slice(0, 16)
       return url.searchParams.get('rev') === rev ? null : { rev, report, band }
     },

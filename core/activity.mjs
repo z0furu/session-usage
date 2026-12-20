@@ -1,4 +1,4 @@
-import { costOf, promptOf } from './pricing.mjs'
+import { costOf, prefixUsdOf, promptOf } from './pricing.mjs'
 
 const DETAIL_LENGTH = 200
 const IDLE_MS = 15 * 60_000
@@ -403,6 +403,65 @@ export class Activity {
       sizes[id] = { dispatch: call.dispatch ?? call.input, report: log.handedBack ?? reports.get(toolUseId) ?? (call.hasResult && !call.isAsync ? call.result : null) }
     }
     return sizes
+  }
+
+  /** 回傳判斷函式：這個項目有沒有用過；看不出來的種類是 `null`。 */
+  #usedCheck() {
+    const calls = this.agents.flatMap(a => [...a.log.calls.values()])
+    const servers = new Set(calls.map(c => c.server))
+    // 使用者直接輸入的 `/指令` 不會有工具呼叫。
+    const typed = this.agents.flatMap(a => a.log.events.filter(e => e.kind === 'user' && e.detail.startsWith('/')).map(e => e.detail.slice(1).split(' ')[0]))
+    const skills = [...new Set([...calls.flatMap(c => c.skill ?? []), ...typed])]
+    return (id, { key, names = [] }) => {
+      if (!key) return null
+      if (id === 'mcp_tools') return servers.has(key)
+      if (id !== 'skills' || key === 'built-in') return null
+      return skills.some(name => name === key || name.startsWith(`${key}:`) || names.some(n => n === name || n.endsWith(`:${name}`)))
+    }
+  }
+
+  /**
+   * 開場內容的費用：還沒開始對話就占用的部分，每個請求都會重新送出，所以每次都要計費。
+   * `snapshots`：session ID → 對話框上方 UI 存下的 Context 用量。沒有時以第一個請求的大小計算，無法分類。
+   * 子代理和子程序沒有明細，合併成 `others`。都沒有請求時回傳 `null`。
+   */
+  opening(snapshots) {
+    const isUsed = this.#usedCheck()
+    const parts = new Map()
+    const unpriced = {}
+    const add = (id, usd, more) => {
+      const sum = parts.get(id) ?? { id, tokens: null, usd: null }
+      parts.set(id, { ...sum, ...more, usd: usd === null ? sum.usd : (sum.usd ?? 0) + usd })
+    }
+    let tokens = null
+    let others = 0
+    for (const { id, kind, requests } of this.agents) {
+      const sent = [...requests.values()].filter(r => !r.isAdvisor)
+      if (sent.length === 0) continue
+      const known = kind === 'main' ? (snapshots.get(id)?.parts ?? []).filter(p => p.isOpening && p.tokens > 0) : []
+      const size = known.reduce((n, p) => n + p.tokens, 0) || promptOf(sent[0].tokens)
+      let usd = null
+      for (const r of sent) {
+        const spent = prefixUsdOf(r, size)
+        if (spent === null) unpriced[r.model] = (unpriced[r.model] ?? 0) + 1
+        else usd = (usd ?? 0) + spent
+      }
+      if (kind !== 'main') {
+        add('others', usd, { count: ++others })
+        continue
+      }
+      // 大小以目前這一段為準，之前各段只累計費用。
+      tokens = size
+      for (const part of parts.values()) if (part.id !== 'others') Object.assign(part, { tokens: 0, items: undefined })
+      const shareOf = n => (usd === null ? null : (usd * n) / size)
+      if (known.length === 0) add('unsplit', usd, { tokens: size })
+      for (const part of known) add(part.id, shareOf(part.tokens), { tokens: part.tokens, items: part.items?.map(i => ({ ...i, usd: shareOf(i.tokens), isUsed: isUsed(part.id, i) })) })
+    }
+    if (parts.size === 0) return null
+    const addUp = list => list.reduce((n, x) => (x.usd === null ? n : (n ?? 0) + x.usd), null)
+    const all = [...parts.values()].sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || (b.tokens ?? 0) - (a.tokens ?? 0))
+    const unused = all.flatMap(p => p.items ?? []).filter(i => i.isUsed === false)
+    return { tokens, usd: addUp(all), unpriced, parts: all, unused: { count: unused.length, tokens: unused.reduce((n, i) => n + i.tokens, 0), usd: addUp(unused) } }
   }
 
   /** 各代理的工具呼叫數和背景 shell 數。 */

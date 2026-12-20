@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { PaneTab, PaneView } from '../types'
 import { cost, count, duration, modelName, percent, rebuild, time, tokens, usd } from '../web/format.js'
-import { COST_KINDS, EVENT_KINDS, labelOf, noticesOf, rowsOf, scopeOf, summaryOf, turnOf, upOf } from '../web/summary.js'
+import { COST_KINDS, EVENT_KINDS, labelOf, noticesOf, openingLabel, openingNotes, rowsOf, scopeOf, summaryOf, turnOf, upOf } from '../web/summary.js'
 import { segmentsOf } from './band'
 import type { Segment } from './band'
 import { barsSvg, COLORS, sparkOf } from './chart'
@@ -12,7 +12,8 @@ import { EVENTS_SHOWN, isWatching, load, loadedFor, pathsOf, show, viewOf, watch
 // 用量面板：在 Claude Code 裡顯示這個 session 的完整用量。
 
 const TABS: [PaneTab, string][] = [['overview', '總覽'], ['agents', '代理'], ['tools', '工具'], ['turns', '對話'], ['events', '事件']]
-const SHOWN: Record<string, number> = { agents: 50, turns: 20, files: 20, tools: 12, mcp: 12, skills: 12 }
+const SHOWN: Record<string, number> = { agents: 50, turns: 20, files: 20 }
+const SHOWN_DEFAULT = 12
 const about = (n: number) => `≈ ${tokens(n)}`
 const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
 
@@ -75,7 +76,7 @@ const muted = ({ ui: { Text } }: Scene, text: string) => <Text dimColor size="fo
 /** 分批顯示，避免幾百列一次全部畫出來。 */
 function batch<T>(s: Scene, key: string, all: T[], draw: (item: T) => any) {
   const { Button } = s.ui
-  const limit = SHOWN[key] * (1 + (s.v.more[key] ?? 0))
+  const limit = (SHOWN[key] ?? SHOWN_DEFAULT) * (1 + (s.v.more[key] ?? 0))
   const left = all.length - limit
   return [
     ...all.slice(0, limit).map(draw),
@@ -123,6 +124,43 @@ function context(s: Scene) {
     meter(s.ui, segmentsOf(band, 100), s.isTerminal),
     legend(s, [[COLORS.opening, `開場內容 ${tokens(opening)}`], [COLORS.messages, `對話 ${tokens(band.tokens - opening)}`]]),
     compactions > 0 && muted(s, join(`已壓縮 ${count(compactions)} 次，共釋放 ${tokens(freed)}`, since && `主代理上次壓縮後 ↑${tokens(since.up)} ↓${tokens(since.down)}`)),
+  )
+}
+
+/** 開場內容各部分的費用。有明細的部分按一下展開，看得出哪個 MCP 伺服器或 skill 占最多。 */
+function openings(s: Scene) {
+  const { Box, Button, Text } = s.ui
+  const opening = s.activity?.opening
+  if (!opening) return false
+  const { total } = scopeOf(s.report, s.v.isChain) as any
+  const notes = openingNotes(opening, total)
+  const most = Math.max(...opening.parts.map((p: any) => p.usd ?? p.tokens ?? 0), 1e-9)
+  const share = (x: any) => (x.usd === null ? (opening.usd === null ? undefined : '未計價') : `${usd(x.usd)} · ${percent(total?.usd > 0 ? x.usd / total.usd : null)}`)
+  const draw = (p: any) => {
+    const key = `opening:${p.id}`
+    const isOpen = s.v.open.includes(key)
+    const size = p.count ? `${count(p.count)} 個` : p.tokens > 0 && about(p.tokens)
+    const name = <Text wrap="truncate-end">{p.items ? `${isOpen ? '▾' : '▸'} ` : ''}{openingLabel(p.id)}<Text dimColor size="footnote">{size ? `  ${size}` : ''}</Text></Text>
+    const toggle = () => s.show(v => ({ open: isOpen ? v.open.filter(k => k !== key) : [...v.open, key] }))
+    return (
+      <Box flexDirection="column" gap="xs" width="100%">
+        {line(s, p.items ? <Button plain key={key} label={`${openingLabel(p.id)}明細`} onPress={toggle}>{name}</Button> : name, share(p))}
+        {bar(s, (p.usd ?? p.tokens ?? 0) / most, COLORS.opening)}
+        {isOpen && p.items && (
+          <Box flexDirection="column" width="100%" paddingLeft={2}>
+            {batch(s, key, p.items, (i: any) => line(s, i.names.length > 1 ? `${i.name}（${count(i.names.length)}）` : i.name, join(i.isUsed === false && '沒用到', share(i) ?? about(i.tokens)), true))}
+          </Box>
+        )}
+      </Box>
+    )
+  }
+  return section(
+    s,
+    '開場內容的費用',
+    line(s, muted(s, '估算'), cost(opening)),
+    <Text dimColor size="footnote">{notes.about}</Text>,
+    ...opening.parts.map(draw),
+    notes.unused && <Text size="footnote">{notes.unused}</Text>,
   )
 }
 
@@ -334,7 +372,7 @@ function events(s: Scene) {
   )
 }
 
-const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), turnCosts(s), costs(s)], agents, tools: toolUse, turns, events }
+const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), openings(s), turnCosts(s), costs(s)], agents, tools: toolUse, turns, events }
 
 /** 最小化成小工具時只顯示重點，按鈕在那裡不一定按得到。 */
 function glance({ ui: { Box, Text }, report, band, v }: Scene) {

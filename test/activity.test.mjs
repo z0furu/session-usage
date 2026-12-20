@@ -239,3 +239,70 @@ test('session 搬移後事件不重複，含 /clear 之前時也包含較早的�
   assert.equal(session.activity(false).events({}).total, 4)
   assert.equal(session.activity(false).turns().length, 1)
 })
+
+const sized = (read, write) => ({ input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: write, cache_creation: { ephemeral_1h_input_tokens: write }, output_tokens: 0 })
+const part = (id, tokens, items) => ({ id, tokens, color: 'x', isOpening: id !== 'messages', ...(items && { items }) })
+const item = (key, tokens, name = key) => ({ key, name, tokens })
+const about = (value, want) => assert.ok(Math.abs(value - want) < 1e-9, `${value} 應為 ${want}`)
+
+test('開場內容每個請求都計費一次，再依大小分給各項目', () => {
+  const rows = [say(0, '開始'), ask(0, 'a', [], { usage: sized(0, 100_000) }), ask(1, 'b', [call('t', 'mcp__used__go')], { usage: sized(100_000, 10_000) })]
+  const items = [item('used', 20_000, 'Used 伺服器'), item('idle', 10_000)]
+  const opening = of(rows).opening(new Map([['m', { parts: [part('system_prompt', 10_000), part('mcp_tools', 30_000, items), part('messages', 70_000)] }]]))
+  // 第一次寫入 4 萬 token（$8／百萬），第二次從快取讀取（$0.2／百萬）。
+  const usd = 0.32 + 0.008
+  about(opening.usd, usd)
+  assert.equal(opening.tokens, 40_000)
+  assert.deepEqual(opening.parts.map(p => [p.id, p.tokens]), [['mcp_tools', 30_000], ['system_prompt', 10_000]])
+  about(opening.parts[0].usd, usd * 0.75)
+  assert.deepEqual(opening.parts[0].items.map(i => [i.name, i.tokens, i.isUsed]), [['Used 伺服器', 20_000, true], ['idle', 10_000, false]])
+  about(opening.parts[0].items[0].usd, usd * 0.5)
+  about(opening.unused.usd, usd * 0.25)
+  assert.equal(opening.unused.count, 1)
+})
+
+test('skill 用過的判斷包含使用者輸入的指令和子代理的呼叫，外掛裡用過一個就算用過', () => {
+  const main = agent('m', [say(0, '<command-name>/tidy</command-name>\n<command-args>x</command-args>'), ask(0, 'a')])
+  const sub = agent('s', [ask(1, 'b', [call('k', 'Skill', { skill: 'kit:plan' })])], { kind: 'subagent', parentId: 'm' })
+  const skills = part('skills', 400, [item('tidy', 100), item('kit', 100), item('tid', 100), item('rest', 100)])
+  const { parts, unused } = new Activity([main, sub]).opening(new Map([['m', { parts: [skills] }]]))
+  assert.deepEqual(parts.find(p => p.id === 'skills').items.map(i => [i.key, i.isUsed]), [['tidy', true], ['kit', true], ['tid', false], ['rest', false]])
+  assert.equal(unused.count, 2)
+})
+
+test('無法停用或看不出有沒有用到的項目，不標示沒用到', () => {
+  const { parts, unused } = of([say(0, 'x'), ask(0, 'a')]).opening(new Map([['m', { parts: [part('memory_files', 50, [item('/p/CLAUDE.md', 50)]), part('skills', 40, [item('built-in', 40)]), part('mcp_tools', 30, [item('', 30)])] }]]))
+  assert.deepEqual(parts.flatMap(p => p.items.map(i => i.isUsed)), [null, null, null])
+  assert.equal(unused.count, 0)
+})
+
+test('沒有明細時，以第一個請求的大小計算並標示未分類；子代理另外列出', () => {
+  const main = agent('m', [say(0, 'x'), ask(0, 'a', [], { usage: sized(0, 50_000) }), ask(1, 'b', [], { usage: sized(50_000, 9000) })])
+  const sub = agent('s', [ask(1, 'c', [], { usage: sized(0, 10_000) }), ask(2, 'd', [], { usage: sized(10_000, 500) })], { kind: 'subagent', parentId: 'm' })
+  const { parts, tokens, usd } = new Activity([main, sub]).opening(new Map())
+  assert.deepEqual(parts.map(p => [p.id, p.tokens, p.count ?? null]), [['unsplit', 50_000, null], ['others', null, 1]])
+  about(parts[0].usd, 0.4 + 0.01)
+  about(parts[1].usd, 0.08 + 0.002)
+  about(usd, 0.41 + 0.082)
+  assert.equal(tokens, 50_000)
+})
+
+test('含 /clear 之前時，費用相加，大小採用目前這一段', () => {
+  const first = agent('m1', [say(0, 'x'), ask(0, 'a', [], { usage: sized(0, 50_000) })])
+  const now = agent('m2', [say(9, 'y'), ask(9, 'b', [], { usage: sized(0, 50_000) })])
+  const sizes = n => ({ parts: [part('system_prompt', n)] })
+  const { parts, tokens } = new Activity([first, now]).opening(new Map([['m1', sizes(10_000)], ['m2', sizes(20_000)]]))
+  assert.equal(parts.length, 1)
+  assert.equal(parts[0].tokens, 20_000)
+  about(parts[0].usd, 0.08 + 0.16)
+  assert.equal(tokens, 20_000)
+})
+
+test('沒有請求時沒有開場費用；沒有公布價格時費用是 null，大小照常顯示', () => {
+  assert.equal(of([say(0, 'x')]).opening(new Map()), null)
+  const { usd, parts, unused } = of([say(0, 'x'), ask(0, 'a', [], { model: 'claude-none-9' })]).opening(new Map([['m', { parts: [part('skills', 50, [item('rest', 50)])] }]]))
+  assert.equal(usd, null)
+  assert.equal(parts[0].usd, null)
+  assert.equal(parts[0].tokens, 50)
+  assert.deepEqual(unused, { count: 1, tokens: 50, usd: null })
+})

@@ -75,3 +75,30 @@ test('長條依序是開場內容、對話、可用空間、自動壓縮之後�
 test('數字縮寫', () => {
   expect([0, 999, 1000, 309_600, 1_000_000, 12_430_000].map(formatTokens)).toEqual(['0', '999', '1.0k', '309.6k', '1m', '12.4m'])
 })
+
+test('開場內容附上各項目的大小：MCP 依伺服器、skill 依外掛合併，沒載入的不算', () => {
+  const tool = (name: string, serverName: string, tokens: number, isLoaded = true) => ({ name, serverName, tokens, isLoaded })
+  const band = bandOf('s', usage({
+    categories: [category('mcp_tools', 300), category('mcp_tools_deferred', 999, 'deferred'), category('skills', 95), category('memory_files', 40), category('system_prompt', 10), category('messages', 5)],
+    mcpTools: [tool('mcp__git_hub__a', 'git hub', 100), tool('mcp__git_hub__b', 'git hub', 150), tool('mcp__big__c', 'big', 50), tool('mcp__later__d', 'later', 999, false)],
+    skills: { totalSkills: 3, includedSkills: 3, tokens: 90, skillFrontmatter: [{ name: 'kit:plan', source: 'plugin', pluginName: 'kit', tokens: 30 }, { name: 'kit:do', source: 'plugin', pluginName: 'kit', tokens: 20 }, { name: 'tidy', source: 'userSettings', tokens: 40 }, { name: 'init', source: 'built-in', tokens: 3 }, { name: 'loop', source: 'built-in', tokens: 2 }] },
+    memoryFiles: [{ path: '/Users/me/p/CLAUDE.md', type: 'Project', tokens: 40 }],
+  }), null, 1)!
+  const itemsOf = (id: string) => band.parts.find(p => p.id === id)!.items
+  expect(itemsOf('mcp_tools')).toEqual([{ key: 'git_hub', name: 'git hub', tokens: 250, names: ['a', 'b'] }, { key: 'big', name: 'big', tokens: 50, names: ['c'] }])
+  expect(itemsOf('skills')).toEqual([{ key: 'kit', name: 'kit', tokens: 50, names: ['kit:plan', 'kit:do'] }, { key: 'tidy', name: 'tidy', tokens: 40, names: ['tidy'] }, { key: 'built-in', name: 'Claude Code 內建', tokens: 5, names: ['init', 'loop'] }])
+  expect(itemsOf('memory_files')).toEqual([{ key: '/Users/me/p/CLAUDE.md', name: 'p/CLAUDE.md', tokens: 40, names: [] }])
+  expect(itemsOf('system_prompt')).toBe(undefined)
+  expect(itemsOf('messages')).toBe(undefined)
+})
+
+test('沒有延後載入時，引擎標示未載入的 MCP 工具也都在 Context 裡，全部列出', () => {
+  const mcpTools = [{ name: 'mcp__a__x', serverName: 'a', tokens: 100, isLoaded: true }, { name: 'mcp__b__y', serverName: 'b', tokens: 900, isLoaded: false }]
+  const band = bandOf('s', usage({ categories: [category('mcp_tools', 1002)], mcpTools }), null, 1)!
+  expect(band.parts[0].items!.map(i => [i.key, i.tokens])).toEqual([['b', 900], ['a', 100]])
+})
+test('明細加起來比分類少很多時，差額另外列出，不會默默漏掉', () => {
+  const mcpTools = [{ name: 'mcp__a__x', serverName: 'a', tokens: 100, isLoaded: true }, { name: 'mcp__b__y', serverName: 'b', tokens: 900, isLoaded: false }]
+  const band = bandOf('s', usage({ categories: [category('mcp_tools', 1000), category('mcp_tools_deferred', 50, 'deferred')], mcpTools }), null, 1)!
+  expect(band.parts[0].items).toEqual([{ key: '', name: '其他（沒有明細）', tokens: 900, names: [] }, { key: 'a', name: 'a', tokens: 100, names: ['x'] }])
+})

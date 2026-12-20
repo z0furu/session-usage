@@ -165,7 +165,7 @@ test('活動、事件和檔案都能查詢，參數不合理時採用預設值',
   const content = [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: '/a' } }]
   await writeSession(configDir, 'p', S, [user({ text: '問題' }), assistant({ id: 'a', content, ts: '2026-12-19T00:00:01.000Z' })])
   const activity = (await get(`/api/session/${S}/activity?chain=1`)).json()
-  assert.deepEqual(Object.keys(activity).sort(), ['away', 'counts', 'handoffs', 'shells', 'timeline', 'turns', 'usage'])
+  assert.deepEqual(Object.keys(activity).sort(), ['away', 'counts', 'handoffs', 'opening', 'shells', 'timeline', 'turns', 'usage'])
   assert.deepEqual([activity.turns.length, activity.timeline.bins.length, activity.counts[S].tools], [1, 120, 1])
   for (const query of ['', '?limit=-5&before=x&agent=', '?limit=abc', '?limit=99999']) {
     assert.equal((await get(`/api/session/${S}/events${query}`)).json().items.length, 2, query)
@@ -176,4 +176,21 @@ test('活動、事件和檔案都能查詢，參數不合理時採用預設值',
   assert.equal((await get(`/api/session/${S}/nope`)).status, 404)
   assert.equal((await get('/api/session/x/events')).status, 400)
   assert.equal((await get(`/api/session/${S}/events`, { authorization: '' })).status, 401)
+})
+
+test('開場內容採用每一段自己的 Context 快照；快照壞掉時改用第一個請求的大小', async t => {
+  const { configDir, get } = await serve(t)
+  const B = sid(2)
+  await writeSession(configDir, 'p', S, [assistant({ id: 'a' })])
+  await writeSession(configDir, 'p', B, [{ type: 'derived-from', v: 1, sessionId: B, sessions: [{ id: S, via: 'clear' }] }, assistant({ id: 'b' })])
+  const dir = join(configDir, 'session-usage', 'context')
+  await mkdir(dir, { recursive: true })
+  const save = (id, parts) => writeFile(join(dir, `${id}.json`), parts)
+  await save(S, JSON.stringify({ parts: [{ id: 'skills', tokens: 50, isOpening: true }] }))
+  await save(B, JSON.stringify({ parts: [{ id: 'system_prompt', tokens: 60, isOpening: true }] }))
+  const idsOf = async chain => (await get(`/api/session/${B}/activity?chain=${chain}`)).json().opening.parts.map(p => p.id).sort()
+  assert.deepEqual(await idsOf(0), ['system_prompt'])
+  assert.deepEqual(await idsOf(1), ['skills', 'system_prompt'])
+  await save(B, '{"parts":')
+  assert.deepEqual(await idsOf(0), ['unsplit'])
 })

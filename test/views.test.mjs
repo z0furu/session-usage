@@ -5,6 +5,7 @@ import { emptyTotals } from '../core/ledger.mjs'
 import * as agents from '../web/views/agents.js'
 import * as cost from '../web/views/cost.js'
 import * as header from '../web/views/header.js'
+import * as opening from '../web/views/opening.js'
 import * as overview from '../web/views/overview.js'
 import { installDom } from './dom.mjs'
 
@@ -99,4 +100,17 @@ test('切換範圍時載入失敗，不留下舊範圍的事件，下次更新�
   const n = calls.length
   await draw()
   assert.equal(calls.length, n)
+})
+
+test('開場內容列出各部分與項目的費用，沒用到的標示出來；沒有資料時不顯示', () => {
+  const state = stateOf([agent('m', emptyTotals())])
+  assert.equal(textOf(opening, state), '')
+  state.data.report.total.usd = 2
+  state.activity.opening = {
+    tokens: 40_000, usd: 1, unpriced: {}, unused: { count: 1, tokens: 10_000, usd: 0.25 },
+    parts: [{ id: 'skills', tokens: 40_000, usd: 1, items: [{ key: 'a', name: 'a', tokens: 30_000, names: ['a'], usd: 0.75, isUsed: true }, { key: 'b', name: 'b', tokens: 10_000, names: ['b'], usd: 0.25, isUsed: false }] }],
+  }
+  const text = textOf(opening, state)
+  for (const part of [/占總費用 50%/, /skill 清單/, /1 個 MCP 伺服器或 skill 這次沒用到/, /\$0\.75/]) assert.match(text, part)
+  assert.equal(text.match(/沒用到/g).length, 2)
 })

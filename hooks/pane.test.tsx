@@ -32,6 +32,14 @@ const ACTIVITY = {
   shells: [], usage: { tools: [{ name: 'Read', count: 7, errors: 1, input: 100, result: 900 }], mcp: [], skills: [] },
   away: { longestMs: 60_000, medianMs: 30_000, count: 2 }, handoffs: { a1: { dispatch: 100, report: 200 } }, counts: { [SID]: { tools: 7, shells: 0 } },
 }
+const OPENING = {
+  tokens: 67_000, usd: 1.4, unpriced: {}, unused: { count: 2, tokens: 12_000, usd: 0.25 },
+  parts: [
+    { id: 'mcp_tools', tokens: 26_000, usd: 0.54, items: [{ key: 'db', name: 'db', tokens: 14_000, names: ['a', 'b'], usd: 0.29, isUsed: true }, { key: 'idle', name: 'idle 伺服器', tokens: 12_000, names: ['c'], usd: 0.25, isUsed: false }] },
+    { id: 'others', tokens: null, usd: 0.5, count: 3 },
+    { id: 'memory_files', tokens: 600, usd: 0.01, items: [{ key: '/p/CLAUDE.md', name: 'p/CLAUDE.md', tokens: 600, names: [], usd: 0.01, isUsed: null }] },
+  ],
+}
 const event = (n: number) => ({ key: `k${n}`, agentId: SID, turn: 1, ts: '2026-12-19T00:00:00.000Z', kind: 'tool', name: 'Bash', detail: `指令 ${n}`, isError: n === 1, up: 10, down: 5 })
 const PARTS: Record<string, any> = { activity: ACTIVITY, files: { files: [{ path: '/p/src/a.ts', count: 3, ranges: ['全部'], tokens: 500, agents: [SID] }] }, events: { items: [event(1), event(2)], nextBefore: '["t","m",1]', total: 120 } }
 
@@ -90,9 +98,55 @@ for (const [name, turns] of [
     const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, turns }) : undefined) })
     const ui = await open($, seen.clock)
     expect(await words(ui)).not.toContain('每次對話的費用')
+    expect(await words(ui)).not.toContain('開場內容的費用')
     await ui.unmount()
   })
 }
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：開場內容列出各部分的費用，按一下展開各項目並標示沒用到的`, async ($, on) => {
+    const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening: OPENING }) : undefined) })
+    const ui = await open($, seen.clock, surface)
+    const said = await words(ui)
+    for (const part of ['開場內容的費用', '67.0k', '占總費用 40%', 'MCP 工具', '$0.54 · 15%', '子代理和子程序', '3 個', '2 個 MCP 伺服器或 skill 這次沒用到', '$0.25']) expect(said).toContain(part)
+    expect(said).not.toContain('idle 伺服器')
+    await ui.press({ key: 'opening:mcp_tools' })
+    const opened = await words(ui)
+    expect(opened).toContain('idle 伺服器')
+    // 名稱太長時會省略，所以「沒用到」和費用放在同一段不省略的文字。
+    expect(opened).toContain('沒用到 · $0.25 · 7%')
+    expect(opened.match(/沒用到 · /g)).toHaveLength(1)
+    await ui.press({ key: 'opening:mcp_tools' })
+    expect(await words(ui)).not.toContain('idle 伺服器')
+    await ui.unmount()
+  })
+}
+
+test('開場內容同時展開兩個部分時，各自分批顯示', async ($, on) => {
+  const many = (id: string) => ({ id, tokens: 3000, usd: 0.3, items: Array.from({ length: 30 }, (_, n) => ({ key: `${id}${n}`, name: `${id}-${n}。`, tokens: 100, names: [], usd: 0.01, isUsed: true })) })
+  const opening = { ...OPENING, parts: [many('skills'), many('mcp_tools')] }
+  const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening }) : undefined) })
+  const ui = await open($, seen.clock)
+  for (const id of ['skills', 'mcp_tools']) await ui.press({ key: `opening:${id}` })
+  expect(await words(ui)).not.toContain('skills-20。')
+  await ui.press({ key: 'more-opening:skills' })
+  const said = await words(ui)
+  expect(said).toContain('skills-20。')
+  expect(said).not.toContain('mcp_tools-20。')
+  await ui.unmount()
+})
+
+test('開場內容沒有價格時只顯示大小', async ($, on) => {
+  const opening = { ...OPENING, usd: null, unpriced: { x: 1 }, parts: [{ id: 'system_prompt', tokens: 9000, usd: null }], unused: { count: 0, tokens: 0, usd: null } }
+  const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, opening }) : undefined) })
+  const ui = await open($, seen.clock)
+  const said = await words(ui)
+  expect(said).toContain('系統說明')
+  expect(said).toContain('≈ 9.0k')
+  expect(said).toContain('未計價')
+  expect(said).not.toContain('沒用到')
+  await ui.unmount()
+})
 
 test('標題和更新時間在同一行，標題太長時省略', async ($, on) => {
   const seen = world(on, { report: () => report({ title: '很長的標題'.repeat(30) }) })

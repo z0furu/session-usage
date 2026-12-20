@@ -3,6 +3,7 @@ import * as agents from './views/agents.js'
 import * as cost from './views/cost.js'
 import * as events from './views/events.js'
 import * as header from './views/header.js'
+import * as opening from './views/opening.js'
 import * as overview from './views/overview.js'
 import * as timeline from './views/timeline.js'
 import * as turns from './views/turns.js'
@@ -10,9 +11,9 @@ import * as usage from './views/usage.js'
 
 const POLL_MS = 2000
 const RETRY_MS = 5000
-const VIEWS = { header, overview, cost, timeline, agents, usage, turns, events }
+const VIEWS = { header, overview, opening, cost, timeline, agents, usage, turns, events }
 /** 這些區塊只在活動資料更新時重畫，避免每次更新都重建大量元素。 */
-const HEAVY = new Set(['timeline', 'usage', 'turns'])
+const HEAVY = new Set(['opening', 'timeline', 'usage', 'turns'])
 const sid = location.pathname.split('/').at(-1)
 const app = document.getElementById('app')
 
