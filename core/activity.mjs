@@ -227,7 +227,7 @@ export class Activity {
    * 重建快取的請求：上一個請求已經送過的內容，這次沒有從快取讀到，又重新寫入了一次。
    * 壓縮後的第一個請求內容本來就不同，不算。回傳 請求 → `{ tokens, usd, gapMs }`。
    */
-  #rebuilds() {
+  rebuilds() {
     const rebuilds = new Map()
     for (const { log, requests } of this.agents) {
       const compactedAt = log.events.filter(e => e.kind === 'compact').map(e => e.ts)
@@ -250,7 +250,7 @@ export class Activity {
 
   /** 每次對話的用量，從輸入到下一次輸入之前，包含子代理。`rebuilt.gapMs` 是重建最多的那個請求距離上一個請求的時間。 */
   turns() {
-    const rebuilds = this.#rebuilds()
+    const rebuilds = this.rebuilds()
     const turns = [null, ...this.starts].map((e, n) => ({ n, ts: e?.ts ?? null, text: e?.detail ?? null, requests: 0, tools: 0, up: 0, down: 0, usd: 0, unpriced: {}, rebuilt: null }))
     const most = new Map()
     for (const { log, requests } of this.agents) {

@@ -3,6 +3,8 @@ import * as agents from './views/agents.js'
 import * as cost from './views/cost.js'
 import * as events from './views/events.js'
 import * as header from './views/header.js'
+// 不能叫 `history`，會蓋掉瀏覽器的同名功能。
+import * as historyView from './views/history.js'
 import * as opening from './views/opening.js'
 import * as overview from './views/overview.js'
 import * as timeline from './views/timeline.js'
@@ -11,7 +13,7 @@ import * as usage from './views/usage.js'
 
 const POLL_MS = 2000
 const RETRY_MS = 5000
-const VIEWS = { header, overview, opening, cost, timeline, agents, usage, turns, events }
+const VIEWS = { header, overview, opening, cost, timeline, agents, usage, turns, events, history: historyView }
 /** 這些區塊只在活動資料更新時重畫，避免每次更新都重建大量元素。 */
 const HEAVY = new Set(['opening', 'timeline', 'usage', 'turns'])
 const sid = location.pathname.split('/').at(-1)
@@ -40,6 +42,7 @@ const state = {
   isBehind: false,
   redraw,
   get,
+  getAll,
   setChain(isChain) {
     state.isChain = isChain
     redraw()
@@ -47,14 +50,20 @@ const state = {
   },
 }
 
+/** 讀取 `/api/<path>`。 */
 async function request(path) {
-  const res = await fetch(`/api/session/${sid}${path}`, { headers: { authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` } })
+  const res = await fetch(`/api/${path}`, { headers: { authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` } })
   if (res.status !== 304 && !res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status })
   return res
 }
 
-async function get(path) {
+async function getAll(path) {
   return (await request(path)).json()
+}
+
+/** 讀取目前 session 的資料。 */
+function get(path) {
+  return getAll(`session/${sid}${path}`)
 }
 
 async function loadActivity() {
@@ -98,7 +107,7 @@ async function poll() {
   let wait = POLL_MS
   try {
     const rev = state.data ? `?rev=${state.data.rev}` : ''
-    const res = await request(rev)
+    const res = await request(`session/${sid}${rev}`)
     const wasLost = state.lostAt !== null
     receivedAt = Date.now()
     state.lostAt = null

@@ -15,11 +15,13 @@ export type Band = {
   at: number
 }
 
-export type PaneTab = 'overview' | 'agents' | 'tools' | 'turns' | 'events'
+export type PaneTab = 'overview' | 'history' | 'agents' | 'tools' | 'turns' | 'events'
 
 /** 面板目前顯示什麼。 */
 export type PaneView = {
   tab: PaneTab
+  /** 累計的天數，0 是全部。 */
+  days: number
   /** 包含 `/clear` 之前的段落。 */
   isChain: boolean
   /** 事件的篩選條件，空字串代表全部。 */

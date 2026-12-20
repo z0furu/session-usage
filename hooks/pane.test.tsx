@@ -45,8 +45,23 @@ const OPENING = {
     { id: 'memory_files', tokens: 600, usd: 0.01, items: [{ key: '/p/CLAUDE.md', name: 'p/CLAUDE.md', tokens: 600, names: [], usd: 0.01, isUsed: null }] },
   ],
 }
+const sum = (usd: number, over = {}) => ({ requests: 10, up: 1000, down: 100, usd, unpriced: {}, ...over })
+const OPUS = { model: 'claude-opus-5-5', effort: 'high', isFast: false, isAdvisor: false }
+const SONNET = { ...OPUS, model: 'claude-sonnet-5-5', effort: 'medium' }
+const HISTORY = {
+  days: 30, unit: 'week', firstAt: '2026-11-27T02:00:00.000Z', sessions: 303, failed: 0, total: sum(400, { requests: 6666 }),
+  periods: [{ start: '2026-12-07', ...sum(116) }, { start: '2026-12-14', ...sum(0, { requests: 0 }) }],
+  projects: [{ path: '/p/app', name: 'app', sessions: 204, ...sum(300) }, { path: null, name: null, sessions: 9, ...sum(100) }],
+  kinds: { opening: 160, others: 80, rebuilt: 0 },
+  models: [{ ...OPUS, isOther: false, sessions: 46, ...sum(320) }, { ...SONNET, isOther: true, sessions: 21, ...sum(80) }],
+  top: [
+    { id: SID, title: '最貴的工作', project: 'app', lastAt: '2026-12-19T00:00:00.000Z', ...sum(40), models: [{ ...OPUS, isOther: false, ...sum(30) }, { ...SONNET, isOther: true, ...sum(10) }], agents: Array.from({ length: 14 }, (_, n) => ({ kind: 'subagent', name: `Review ${n}。`, models: [SONNET], ...sum(n === 0 ? 4 : 0.5) })) },
+    { id: OTHER, title: '沒有派工', project: 'app', lastAt: '2026-12-19T00:00:00.000Z', ...sum(4), models: [{ ...OPUS, isOther: false, ...sum(4) }], agents: [] },
+  ],
+  most: { count: 31, usd: 276 },
+}
 const event = (n: number) => ({ key: `k${n}`, agentId: SID, turn: 1, ts: '2026-12-19T00:00:00.000Z', kind: 'tool', name: 'Bash', detail: `指令 ${n}`, isError: n === 1, up: 10, down: 5 })
-const PARTS: Record<string, any> = { activity: ACTIVITY, files: { files: [{ path: '/p/src/a.ts', count: 3, ranges: ['全部'], tokens: 500, agents: [SID] }] }, events: { items: [event(1), event(2)], nextBefore: '["t","m",1]', total: 120 } }
+const PARTS: Record<string, any> = { history: HISTORY, activity: ACTIVITY, files: { files: [{ path: '/p/src/a.ts', count: 3, ranges: ['全部'], tokens: 500, agents: [SID] }] }, events: { items: [event(1), event(2)], nextBefore: '["t","m",1]', total: 120 } }
 
 const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 const ok = (body: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) } })
@@ -65,7 +80,7 @@ function world(on: On, over: { report?: () => any; fetch?: (url: string) => any;
     seen.tokens.add(e.init?.headers?.authorization)
     const said = over.fetch?.(e.url)
     if (said) return said
-    const part = /\/api\/session\/[^/?]+\/([a-z]+)/.exec(e.url)?.[1]
+    const part = /\/api\/(?:session\/[^/?]+\/)?([a-z]+)(?=\?)/.exec(e.url.replace(/session\/[^/?]+(\?|$)/, ''))?.[1]
     if (part) return ok(PARTS[part])
     return e.url.includes('rev=r1') ? { value: { status: 304, ok: false, headers: {}, text: '' } } : ok({ rev: 'r1', report: over.report?.() ?? report(), band: null })
   })
@@ -364,3 +379,73 @@ for (const [name, run, want] of [
     await ui.unmount()
   })
 }
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：累計分頁列出所有 session 的費用，可以切換天數`, async ($, on) => {
+    const seen = world(on)
+    const ui = await open($, seen.clock, surface)
+    expect(seen.urls.some(u => u.includes('/api/history'))).toBe(false)
+    await ui.press({ key: 'tab-history' })
+    await seen.clock.advance(1)
+    expect(seen.urls.at(-1)).toContain('/api/history?days=30')
+    const said = await words(ui)
+    for (const part of ['$400.00', '303 個 session', '6,666 個請求', '每週的費用', '12/7 起', '$116.00', 'app', '204 個 session', '$300.00 · 75%', '沒有指定資料夾', '最貴的 31 個（共 303 個）占 69%', '最貴的工作', '$40.00 · 10%', '開場內容', '$160.00 · 40%', '模型與 effort：主代理', 'Opus 5.5 high', '$320.00 · 80%', '模型與 effort：子代理和另外開的 Claude', 'Sonnet 5.5 medium', '$80.00 · 20%']) expect(said).toContain(part)
+    // 沒有用量的項目不列，沒有用量的那一週是「—」。
+    expect(said).not.toContain('重建快取')
+    expect(said).not.toContain('$0.00')
+    await ui.press({ key: 'days-7' })
+    await seen.clock.advance(1)
+    expect(seen.urls.at(-1)).toContain('/api/history?days=7')
+    await ui.unmount()
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：最貴的 session 按一下展開，列出各模型和每個子代理的費用`, async ($, on) => {
+    const seen = world(on)
+    const ui = await open($, seen.clock, surface)
+    await ui.press({ key: 'tab-history' })
+    expect(await words(ui)).not.toContain('Review 0。')
+    await ui.press({ key: `top:${SID}` })
+    const said = await words(ui)
+    // 占比以這個 session 為準。
+    for (const part of ['主代理\nOpus 5.5 high\n$30.00 · 75%', '子代理和另外開的 Claude\nSonnet 5.5 medium\n$10.00 · 25%', '派出 14 個', 'Review 0。', '$4.00 · 10%', 'Sonnet 5.5 medium · 10 個請求']) expect(said).toContain(part)
+    expect(said).not.toContain('Review 13。')
+    await ui.press({ key: `more-top:${SID}` })
+    expect(await words(ui)).toContain('Review 13。')
+    await ui.press({ key: `top:${SID}` })
+    expect(await words(ui)).not.toContain('Review 0。')
+    await ui.press({ key: `top:${OTHER}` })
+    expect(await words(ui)).not.toContain('派出 0 個')
+    await ui.unmount()
+  })
+}
+
+test('累計定期重讀，目前的 session 沒有變動也一樣', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  await ui.press({ key: 'tab-history' })
+  const reads = () => seen.urls.filter(u => u.includes('/api/history')).length
+  expect(reads()).toBe(1)
+  await seen.clock.advance(3_000)
+  expect(reads()).toBe(1)
+  await seen.clock.advance(30_000)
+  expect(reads()).toBe(2)
+  await ui.unmount()
+})
+
+test('累計沒有用量、讀取失敗或沒有價格時照實說明', async ($, on) => {
+  let body: any = { ...HISTORY, sessions: 0, failed: 2 }
+  const seen = world(on, { fetch: url => (url.includes('/api/history') ? ok(body) : undefined) })
+  const ui = await open($, seen.clock)
+  await ui.press({ key: 'tab-history' })
+  expect(await words(ui)).toContain('這段時間沒有用量')
+  expect(await words(ui)).toContain('有 2 個檔案或資料夾讀取失敗')
+  body = { ...HISTORY, days: 0, most: null, total: sum(0, { unpriced: { x: 3 } }), projects: [{ path: '/p/app', name: 'app', sessions: 1, ...sum(0, { unpriced: { x: 3 } }) }], periods: [], kinds: { opening: 0, others: 0, rebuilt: 0 }, models: [], top: [] }
+  await ui.press({ key: 'days-0' })
+  const said = await words(ui)
+  expect(said).toContain('未計價')
+  expect(said).toContain('最早的紀錄是 11/27')
+  expect(said).not.toContain('花在哪種內容')
+  await ui.unmount()
+})

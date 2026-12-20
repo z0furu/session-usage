@@ -11,12 +11,14 @@ const RUNNING_MS = 10 * 60_000
 const TITLE_LENGTH = 80
 
 /** 一個代理的紀錄檔和累計。讀取失敗時保留上次的數字。 */
-class AgentReader {
+export class AgentReader {
   ledger = new Ledger()
   log = new AgentLog()
   meta = {}
   titles = {}
   cwd = null
+  /** 工作資料夾 → 出現的行數。 */
+  cwds = new Map()
   hasRead = false
   isStale = false
   #isMoved = false
@@ -50,7 +52,10 @@ class AgentReader {
   }
 
   #note(row) {
-    if (typeof row.cwd === 'string') this.cwd = row.cwd
+    if (typeof row.cwd === 'string') {
+      this.cwd = row.cwd
+      this.cwds.set(row.cwd, (this.cwds.get(row.cwd) ?? 0) + 1)
+    }
     if (row.type === 'custom-title') this.titles.custom = row.customTitle
     else if (row.type === 'ai-title') this.titles.ai = row.aiTitle
     else if (row.type === 'user') this.titles.first ??= promptText(row)

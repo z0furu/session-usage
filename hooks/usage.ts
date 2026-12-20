@@ -11,7 +11,10 @@ export const PANE = 'session-usage'
 export const EVENTS_SHOWN = 50
 const POLL_MS = 3_000
 
-const START: PaneView = { tab: 'overview', isChain: false, agent: '', kind: '', cursors: [], more: {}, open: [] }
+/** 累計最多多久重讀一次。別的 session 也會讓它變動，不能只看目前這個 session。 */
+const HISTORY_MS = 30_000
+
+const START: PaneView = { tab: 'overview', days: 30, isChain: false, agent: '', kind: '', cursors: [], more: {}, open: [] }
 const view = atom({ plugin: 'session-usage', key: 'view' } as const, START)
 /** 資料放在模組變數（可能很大），這裡只記錄更新次數，讓面板知道要重畫。 */
 const beat = atom({ plugin: 'session-usage', key: 'beat' } as const, 0)
@@ -24,18 +27,24 @@ let timer: Timer | undefined
 /** 畫面讀取這裡之後，換分頁或資料更新都會重畫。 */
 export async function viewOf($: EngineInterface): Promise<PaneView> {
   await read($, beat)
-  return read($, view)
+  return current($)
+}
+
+/** 舊版存下的內容可能缺少新的欄位，用預設值補上。 */
+async function current($: EngineInterface): Promise<PaneView> {
+  return { ...START, ...(await read($, view)) }
 }
 
 export const loadedFor = (sessionId: string): Loaded | undefined => (loaded?.sessionId === sessionId ? loaded : undefined)
 
-/** 目前畫面需要的資料路徑。路徑不同的舊資料不會拿來顯示，避免混用兩種範圍的數字。 */
+/** 目前畫面需要的資料路徑，除了 `history` 都屬於目前的 session。路徑不同的舊資料不會拿來顯示，避免混用兩種範圍的數字。 */
 export function pathsOf(v: PaneView): Record<string, string> {
   const chain = `chain=${v.isChain ? 1 : 0}`
   const before = v.cursors.at(-1)
   const filters = [v.agent && `agent=${encodeURIComponent(v.agent)}`, v.kind && `kind=${encodeURIComponent(v.kind)}`, before && `before=${encodeURIComponent(before)}`]
   return {
     activity: `activity?${chain}`,
+    ...(v.tab === 'history' && { history: `history?days=${v.days}` }),
     ...(v.tab === 'tools' && { files: `files?${chain}` }),
     ...(v.tab === 'events' && { events: ['events?limit=' + EVENTS_SHOWN, chain, ...filters.filter(Boolean)].join('&') }),
   }
@@ -48,22 +57,25 @@ export function load($: EngineInterface): Promise<void> {
 
 async function loadOnce($: EngineInterface) {
   const sessionId = await $.session.id()
-  if (loaded && loaded.sessionId !== sessionId) await update($, view, v => ({ ...START, tab: v.tab }))
+  if (loaded && loaded.sessionId !== sessionId) await update($, view, v => ({ ...START, tab: v.tab, days: v.days ?? START.days }))
   if (loaded?.sessionId !== sessionId) loaded = { sessionId, parts: {} }
   const now = loaded
-  const paths = pathsOf(await read($, view))
+  const paths = pathsOf(await current($))
   let isChanged = now.error !== undefined
   try {
-    const next = await ask($, sessionId + (now.data ? `?rev=${now.data.rev}` : ''))
+    const next = await ask($, `session/${sessionId}` + (now.data ? `?rev=${now.data.rev}` : ''))
     if (next) {
       now.data = next
       isChanged = true
     }
-    const { rev, report } = now.data!
+    const { rev: sessionRev, report } = now.data!
+    const historyRev = String(Math.floor((await $.clock.now()) / HISTORY_MS))
     await Promise.all(
       Object.entries(report.isEmpty ? {} : paths).map(async ([name, path]) => {
+        const isHistory = name === 'history'
+        const rev = isHistory ? historyRev : sessionRev
         if (now.parts[name]?.rev === rev && now.parts[name]?.path === path) return
-        now.parts[name] = { path, rev, body: await ask($, `${sessionId}/${path}`) }
+        now.parts[name] = { path, rev, body: await ask($, isHistory ? path : `session/${sessionId}/${path}`) }
         isChanged = true
       }),
     )
@@ -102,6 +114,6 @@ export function watch($: EngineInterface): Promise<void> {
 export const isWatching = () => timer !== undefined
 
 export async function show($: EngineInterface, change: (v: PaneView) => Partial<PaneView>) {
-  await update($, view, v => ({ ...v, ...change(v) }))
+  await update($, view, v => ({ ...START, ...v, ...change({ ...START, ...v }) }))
   await load($)
 }

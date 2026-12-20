@@ -81,6 +81,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 details { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
 summary { cursor: pointer; color: var(--muted); }
+.spread { display: inline-flex; justify-content: space-between; gap: 16px; width: calc(100% - 20px); vertical-align: top; color: var(--ink); }
+.spread b { font-weight: 500; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
 th:first-child { padding-left: 0; }

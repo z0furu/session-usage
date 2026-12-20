@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
+import { helperLabel, modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
 
 const totals = (over = {}) => ({ requests: 3, up: 1000, down: 50, usd: 1, unpriced: {}, tokens: { cacheRead: 900 }, ...over })
 const agent = (id, over = {}) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', status: 'running', isStale: false, totals: totals(), sinceCompact: null, ...over })
@@ -56,4 +56,9 @@ test('模型名稱帶上 effort，快速模式和顧問另外標示', () => {
 
 test('說明費用有多少來自子代理和子程序', () => {
   assert.deepEqual([{ usd: 2, othersUsd: 0 }, { usd: 2, othersUsd: 0.5 }, { usd: 2, othersUsd: 2 }, { usd: null, othersUsd: null }].map(modelSource), [null, '子代理和另外開的 Claude 占 $0.50', '都是子代理或另外開的 Claude', null])
+})
+
+test('子代理以派工說明當名稱，另外開的 Claude 標示出來', () => {
+  const it = { kind: 'subagent', name: 'Review Task 3' }
+  assert.deepEqual([it, { ...it, name: null }, { kind: 'subprocess', name: '跑測試' }, { kind: 'subprocess', name: null }].map(helperLabel), ['Review Task 3', '子代理', '另外開的 Claude：跑測試', '另外開的 Claude'])
 })

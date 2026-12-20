@@ -74,11 +74,37 @@ async function newestOf(paths) {
   return paths[times.indexOf(Math.max(...times))]
 }
 
+/**
+ * 這台電腦的所有紀錄檔：`{ path, sid, kind }`，子代理的 `sid` 是派出它的 session。
+ * `failed`：讀不到的資料夾數，這些資料夾的用量沒有算到。
+ */
+export async function listRecords(configDir) {
+  const root = join(configDir, 'projects')
+  const records = []
+  let failed = 0
+  const list = (dir, options) =>
+    readdir(dir, options).catch(error => {
+      if (!isAbsent(error)) failed++
+      return []
+    })
+  for (const project of await projectsIn(root)) {
+    for (const entry of await list(join(root, project), { withFileTypes: true })) {
+      const path = join(root, project, entry.name)
+      if (entry.isDirectory()) {
+        const dir = join(path, 'subagents')
+        for (const name of await list(dir, { recursive: true })) if (/(?:^|\/)agent-[^/]+\.jsonl$/.test(name)) records.push({ path: join(dir, name), sid: entry.name, kind: 'subagent' })
+      } else if (entry.name.endsWith('.jsonl')) records.push({ path, sid: basename(entry.name, '.jsonl'), kind: 'main' })
+    }
+  }
+  return { records, failed }
+}
+
 /** 所有 session 之間的 `/clear` 與子程序關係。每個檔案只讀新增的部分。 */
 export class Links {
   #files = new Map()
   #previous = new Map()
   #children = new Map()
+  #parents = new Map()
   #running = null
 
   constructor(configDir) {
@@ -91,6 +117,11 @@ export class Links {
 
   subprocessesOf(sid) {
     return [...(this.#children.get(sid) ?? [])]
+  }
+
+  /** 用 `claude -p` 等指令開出這個 session 的 session。 */
+  parentOf(sid) {
+    return this.#parents.get(sid) ?? null
   }
 
   refresh() {
@@ -147,6 +178,7 @@ export class Links {
       else if (link.via === 'subprocess') {
         if (!this.#children.has(link.id)) this.#children.set(link.id, new Set())
         this.#children.get(link.id).add(sid)
+        this.#parents.set(sid, link.id)
       }
     }
   }

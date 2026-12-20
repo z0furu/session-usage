@@ -50,9 +50,9 @@ async function connect($: EngineInterface): Promise<Reach> {
   return { base, token }
 }
 
-/** 讀取 `/api/session/<path>`；內容沒有變動時是 `null`。本機程式已結束時會重新啟動一次。 */
+/** 讀取 `/api/<path>`；內容沒有變動時是 `null`。本機程式已結束時會重新啟動一次。 */
 export async function ask($: EngineInterface, path: string): Promise<any> {
-  const send = (to: Reach) => $.http.fetch(`${to.base}/api/session/${path}`, { headers: { authorization: `Bearer ${to.token}` }, timeoutMs: 20_000, redirect: 'manual' })
+  const send = (to: Reach) => $.http.fetch(`${to.base}/api/${path}`, { headers: { authorization: `Bearer ${to.token}` }, timeoutMs: 20_000, redirect: 'manual' })
   let res = reach && (await send(reach).catch(() => undefined))
   if (!res || res.status === 401) {
     reach = await connect($)

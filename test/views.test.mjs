@@ -123,3 +123,32 @@ test('費用依模型與 effort 列出；活動資料還沒載入時不顯示', 
   const text = textOf(cost, state)
   for (const part of [/依模型與 effort（1）/, /Opus 5\.5 high/, /\$1\.50/, /\$3\.00/, /75%/, /都是子代理或另外開的 Claude/]) assert.match(text, part)
 })
+
+test('累計按下才讀取，切換天數重新讀取；載入失敗時保留內容並重試', async () => {
+  const view = await import(`../web/views/history.js?${++copies}`)
+  const sum = usd => ({ requests: 2, up: 10, down: 5, usd, unpriced: {} })
+  const opus = { model: 'claude-opus-5-5', effort: 'high', isFast: false, isAdvisor: false }
+  const body = { days: 30, unit: 'week', firstAt: '2026-11-27T02:00:00.000Z', sessions: 20, failed: 0, total: sum(8), periods: [{ start: '2026-12-14', ...sum(8) }], projects: [{ path: '/p/app', name: 'app', sessions: 20, ...sum(8) }], kinds: { opening: 4, others: 0, rebuilt: 0 }, models: [{ ...opus, isOther: false, sessions: 20, ...sum(6) }, { ...opus, effort: 'medium', isOther: true, sessions: 3, ...sum(2) }], top: [{ id: 'abcdefghij', title: null, project: null, lastAt: null, ...sum(2), models: [{ ...opus, isOther: true, ...sum(1) }], agents: [{ kind: 'subagent', name: 'Review Task 3', models: [opus], ...sum(1) }] }], most: { count: 2, usd: 6 } }
+  const calls = []
+  let isBroken = false
+  const state = { ...stateOf([agent('m', emptyTotals())]), getAll: async path => (calls.push(path), isBroken ? Promise.reject(new Error('500')) : body) }
+  const settle = () => new Promise(setImmediate)
+  view.render(root, state)
+  await settle()
+  assert.deepEqual(calls, [])
+  root.byKey('history-open').click()
+  await settle()
+  assert.deepEqual(calls, ['history?days=30'])
+  for (const part of [/每週的費用/, /12\/14 起/, /app/, /最貴的 2 個（共 20 個）占 75%/, /abcdefgh/, /沒有指定資料夾/, /模型與 effort：主代理/, /Opus 5\.5 high/, /模型與 effort：子代理和另外開的 Claude/, /Review Task 3/, /50%/]) assert.match(root.textContent, part)
+  view.render(root, state)
+  assert.equal(calls.length, 1)
+  isBroken = true
+  root.byKey('days-7').click()
+  await settle()
+  assert.equal(calls.at(-1), 'history?days=7')
+  assert.equal(state.isBehind, true)
+  isBroken = false
+  view.render(root, state)
+  await settle()
+  assert.match(root.textContent, /app/)
+})

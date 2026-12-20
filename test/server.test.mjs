@@ -194,3 +194,18 @@ test('開場內容採用每一段自己的 Context 快照；快照壞掉時改�
   await save(B, '{"parts":')
   assert.deepEqual(await idsOf(0), ['unsplit'])
 })
+
+test('累計包含所有 session，可以選天數；一樣要有權杖', async t => {
+  const { configDir, get } = await serve(t)
+  const [old, now] = [new Date(Date.now() - 20 * 86_400_000), new Date()].map(d => d.toISOString())
+  await writeSession(configDir, 'p', S, [assistant({ id: 'a', ts: old })])
+  await writeSession(configDir, 'q', sid(8), [assistant({ id: 'b', ts: now })])
+  const requestsOf = async query => {
+    const { days, total } = (await get(`/api/history${query}`)).json()
+    return [days, total.requests]
+  }
+  assert.deepEqual(await requestsOf('?days=7'), [7, 1])
+  assert.deepEqual(await requestsOf('?days=30'), [30, 2])
+  assert.deepEqual(await requestsOf('?days=x'), [0, 2])
+  assert.equal((await get('/api/history', { authorization: 'Bearer x' })).status, 401)
+})

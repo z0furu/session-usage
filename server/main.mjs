@@ -6,6 +6,7 @@ import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { Links } from '../core/discover.mjs'
+import { History } from '../core/history.mjs'
 import { SessionReader } from '../core/session.mjs'
 import { configDirOf, ownDirOf, proofOf, SESSION_ID } from './launch.mjs'
 
@@ -14,6 +15,8 @@ const IDLE_MS = 30 * 60_000
 const READER_IDLE_MS = 10 * 60_000
 const TIMELINE_BINS = 120
 const PAGE_SIZE = 200
+/** 累計可以選的天數，其他都當成全部。 */
+const RANGES = [7, 30]
 const STATIC = /^\/(?:views\/)?[a-z][a-z-]*\.(?:js|css|svg)$/
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 const HEADERS = {
@@ -69,6 +72,8 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
   const snapshotOf = sid => readFile(join(own, 'context', `${sid}.json`), 'utf8').then(JSON.parse).catch(() => null)
   const openingOf = async a => a.opening(new Map(await Promise.all(a.agents.filter(x => x.kind === 'main').map(async x => [x.id, await snapshotOf(x.id)]))))
 
+  const history = new History(configDir, readers.links, snapshotOf)
+
   const parts = {
     activity: async a => ({ turns: a.turns(), models: a.models(), timeline: a.timeline(TIMELINE_BINS), shells: a.shells(), usage: a.usage(), away: a.away(), handoffs: a.handoffs(), counts: a.counts(), opening: await openingOf(a) }),
     events: (a, query) => {
@@ -83,6 +88,11 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
     'POST stop': () => {
       setImmediate(close)
       return { ok: true }
+    },
+    'GET history': async url => {
+      const days = Number(url.searchParams.get('days'))
+      await history.refresh()
+      return history.summary(RANGES.includes(days) ? days : 0)
     },
     'GET session': async (url, rest) => {
       const [id, part] = rest.split('/', 2)

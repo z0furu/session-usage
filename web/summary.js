@@ -38,6 +38,34 @@ export const modelLabel = m => `${modelName(m.model)}${m.effort ? ` ${m.effort}`
 /** 這個模型的費用有多少來自子代理和子程序；都是主代理用的時候是 `null`。 */
 export const modelSource = ({ usd: all, othersUsd }) => (othersUsd > 0 ? (othersUsd === all ? '都是子代理或另外開的 Claude' : `子代理和另外開的 Claude 占 ${usd(othersUsd)}`) : null)
 
+export const HISTORY_RANGES = [[7, '7 天'], [30, '30 天'], [0, '全部']]
+export const HISTORY_KINDS = [
+  ['opening', '開場內容'],
+  ['others', '子代理和另外開的 Claude'],
+  ['rebuilt', '重建快取'],
+]
+/** 主代理，或它派出去的其他代理。 */
+export const roleLabel = isOther => (isOther ? OPENING_PARTS.others : AGENT_KINDS.main)
+/** 派出去的一個代理：子代理用派工說明當名稱。 */
+export const helperLabel = ({ kind, name }) => (kind === 'subprocess' ? `${AGENT_KINDS.subprocess}${name ? `：${name}` : ''}` : (name ?? AGENT_KINDS.subagent))
+export const projectLabel = name => name ?? '沒有指定資料夾'
+
+/** 例如「12/14」；以週計算時是「12/14 起」。 */
+export function periodLabel(start, unit) {
+  const [, month, day] = start.split('-').map(Number)
+  return `${month}/${day}${unit === 'week' ? ' 起' : ''}`
+}
+
+/** 累計的說明：從哪一天開始、最貴的幾個占多少、有沒有漏算。沒有的是 `null`。 */
+export function historyNotes({ firstAt, most, sessions, total, failed }) {
+  const first = firstAt && new Date(firstAt)
+  return {
+    from: first ? `最早的紀錄是 ${first.getMonth() + 1}/${first.getDate()}。Claude Code 會自動清掉舊紀錄，更早的用量不在這裡。` : null,
+    most: most && total.usd > 0 ? `最貴的 ${count(most.count)} 個（共 ${count(sessions)} 個）占 ${percent(most.usd / total.usd)}，先從這些開始檢查。` : null,
+    failed: failed > 0 ? `有 ${count(failed)} 個檔案或資料夾讀取失敗，合計可能不完整。` : null,
+  }
+}
+
 export const EVENT_KINDS = { user: '輸入', reply: '回覆', tool: '工具', mcp: 'MCP', skill: 'skill', agent: '子代理', hook: 'hook', compact: '壓縮' }
 export const MARK_KINDS = [['compact', '壓縮'], ['agent', '子代理'], ['shell', '背景 shell']]
 const AGENT_KINDS = { main: '主代理', subagent: '子代理', subprocess: '另外開的 Claude' }
