@@ -1,6 +1,6 @@
 import { card, h, table } from '../dom.js'
 import { count, time, tokens } from '../format.js'
-import { EVENT_KINDS, labelOf } from '../summary.js'
+import { EVENT_KINDS, labelOf, turnOf } from '../summary.js'
 
 const FILES_SHOWN = 200
 
@@ -60,7 +60,7 @@ function eventRow(e, names) {
     { class: e.isError && 'error' },
     h('span', { class: 'muted nowrap' }, time(e.ts)),
     h('span', { class: 'kind' }, EVENT_KINDS[e.kind]),
-    h('span', { class: 'what' }, e.name !== EVENT_KINDS[e.kind] && h('b', null, e.name), e.isError && ' ⚠ 失敗', e.detail && h('span', { class: 'detail' }, e.detail), h('small', null, `${names.get(e.agentId) ?? e.agentId.slice(0, 8)} · 回合 ${e.turn}`)),
+    h('span', { class: 'what' }, e.name !== EVENT_KINDS[e.kind] && h('b', null, e.name), e.isError && ' ⚠ 失敗', e.detail && h('span', { class: 'detail' }, e.detail), h('small', null, `${names.get(e.agentId) ?? e.agentId.slice(0, 8)} · ${turnOf(e.turn)}`)),
     h('span', { class: 'number muted' }, size),
   )
 }

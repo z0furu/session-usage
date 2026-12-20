@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { noticesOf, rowsOf, summaryOf } from '../web/summary.js'
+import { noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
 
 const totals = (over = {}) => ({ requests: 3, up: 1000, down: 50, usd: 1, unpriced: {}, tokens: { cacheRead: 900 }, ...over })
 const agent = (id, over = {}) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', status: 'running', isStale: false, totals: totals(), sinceCompact: null, ...over })
@@ -18,12 +18,16 @@ test('摘要依範圍計算', () => {
   assert.deepEqual([chain.total.requests, chain.official, chain.agentCount, chain.compactions, chain.tools], [9, null, 3, 0, 15])
 })
 
+test('事件標示屬於第幾次對話', () => {
+  assert.deepEqual([turnOf(0), turnOf(3)], ['第一次輸入之前', '第 3 次對話'])
+})
+
 test('從未讀到紀錄時是空值，不是 0', () => {
   const s = summaryOf(report({ total: null, agents: [agent('m', { totals: null })] }), activity, false)
   assert.deepEqual([s.total, s.compactions, s.turns, s.tools, s.cacheRatio], [null, null, null, null, null])
 })
 
-test('活動資料還沒載入時，工具和回合是空值', () => {
+test('活動資料還沒載入時，工具和對話是空值', () => {
   const s = summaryOf(report(), undefined, false)
   assert.deepEqual([s.tools, s.turns, s.away], [null, null, null])
 })

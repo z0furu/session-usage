@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
-import { Activity, AgentLog } from './activity.mjs'
+import { Activity, AgentLog, unwrapPastes } from './activity.mjs'
 import { findAgents, findSession } from './discover.mjs'
 import { Ledger, sumTotals, totalsOf } from './ledger.mjs'
 import { eachOf } from './pool.mjs'
@@ -101,7 +101,7 @@ function promptText(row) {
   if (row.isMeta || row.isCompactSummary) return undefined
   const content = row.message?.content
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.find(b => b?.type === 'text')?.text : null
-  const line = typeof text === 'string' ? text.trim().replace(/\s+/g, ' ') : ''
+  const line = typeof text === 'string' ? unwrapPastes(text).trim().replace(/\s+/g, ' ') : ''
   return !line || line.startsWith('<') ? undefined : line.slice(0, TITLE_LENGTH)
 }
 

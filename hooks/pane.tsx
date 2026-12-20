@@ -1,17 +1,17 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { PaneTab, PaneView } from '../types'
-import { cost, count, duration, modelName, percent, time, tokens, usd } from '../web/format.js'
-import { COST_KINDS, EVENT_KINDS, MARK_KINDS, labelOf, noticesOf, rowsOf, scopeOf, summaryOf, upOf } from '../web/summary.js'
+import { cost, count, duration, modelName, percent, rebuild, time, tokens, usd } from '../web/format.js'
+import { COST_KINDS, EVENT_KINDS, labelOf, noticesOf, rowsOf, scopeOf, summaryOf, turnOf, upOf } from '../web/summary.js'
 import { segmentsOf } from './band'
 import type { Segment } from './band'
-import { barsSvg, COLORS, colorsOf, dotsSvg, halve, sparkOf } from './chart'
+import { barsSvg, COLORS, sparkOf } from './chart'
 import { openBrowser } from './server'
 import { EVENTS_SHOWN, isWatching, load, loadedFor, pathsOf, show, viewOf, watch } from './usage'
 
 // 用量面板：在 Claude Code 裡顯示這個 session 的完整用量。
 
-const TABS: [PaneTab, string][] = [['overview', '總覽'], ['agents', '代理'], ['tools', '工具'], ['turns', '回合'], ['events', '事件']]
+const TABS: [PaneTab, string][] = [['overview', '總覽'], ['agents', '代理'], ['tools', '工具'], ['turns', '對話'], ['events', '事件']]
 const SHOWN: Record<string, number> = { agents: 50, turns: 20, files: 20, tools: 12, mcp: 12, skills: 12 }
 const about = (n: number) => `≈ ${tokens(n)}`
 const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
@@ -93,7 +93,7 @@ function stats(s: Scene) {
     ['累計 ↓ 產生', tokens(total?.down), false],
     ['估算費用', cost(total), `官方計數 ${usd(official)}`],
     ['請求', count(total?.requests), `${count(tools)} 次工具呼叫`],
-    ['回合', count(turns), `${count(agentCount)} 個代理`],
+    ['對話', count(turns), `${count(agentCount)} 個代理`],
     ['無人介入', duration(away?.longestMs), `最長一段，中位數 ${duration(away?.medianMs)}`],
   ]
   const columns = s.width >= 96 ? 6 : s.width >= 42 ? 3 : 2
@@ -160,40 +160,38 @@ function costs(s: Scene) {
   ]
 }
 
-function timeline(s: Scene) {
-  const t = s.activity?.timeline
-  if (!t) return false
+const COLUMNS = { least: 12, most: 60 }
+
+/** 每次對話一根長條，高度是費用；重建快取的部分用另一個顏色。只有一次對話時沒有東西可以比較，不顯示。 */
+function turnCosts(s: Scene) {
   const { Box, Svg, Text } = s.ui
-  const color = colorsOf(Object.keys(s.report.chainTotal?.byModel ?? {}))
-  const bins = halve(t.bins)
-  const models = [...new Set(bins.flatMap(b => Object.keys(b.models)))]
-  const chart = (label: string, values: number[], columns: [string, number][][], height: number) => {
-    const most = `最多 ${count(Math.max(...values, 0))}`
-    return (
-      <Box flexDirection="column" width="100%">
-        {line(s, label, most, true)}
-        {s.isTerminal ? <Text color={COLORS.messages} wrap="truncate-end">{sparkOf(values)}</Text> : <Svg source={barsSvg(columns, height)} alt={`${label}，每段 ${duration(t.binMs * 2)}，${most}`} />}
-      </Box>
-    )
-  }
-  const at = (part: number) => time(Date.parse(t.start) + part * t.binMs * t.bins.length)
+  const all = (s.activity?.turns ?? []) as any[]
+  const ranked = all.filter(t => t.usd > 0).sort((a, b) => b.usd - a.usd)
+  if (all.length < 2 || ranked.length === 0) return false
+  const shown = all.slice(-COLUMNS.most)
+  const rebuilt = all.filter(t => t.rebuilt)
+  const partsOf = (t: any) => ([[COLORS.messages, t.usd - (t.rebuilt?.usd ?? 0)], [COLORS.opening, t.rebuilt?.usd ?? 0]] as [string, number][]).filter(([, value]) => value > 0)
+  // 對話很少時右邊留空，長條才不會寬得像色塊。
+  const columns = [...shown.map(partsOf), ...Array(Math.max(0, COLUMNS.least - shown.length)).fill([])]
+  const highest = `最貴的一次 ${usd(Math.max(...shown.map(t => t.usd)))}`
+  const nameOf = (t: any) => (t.n === 0 ? turnOf(0) : `${t.n}. ${t.text}`)
   return section(
     s,
-    '時間軸',
-    legend(s, models.map(m => [color(m), modelName(m)])),
-    chart('請求', bins.map(b => b.requests), bins.map(b => Object.entries(b.models).map(([m, n]) => [color(m), n])), 140),
-    chart('工具呼叫', bins.map(b => b.tools), bins.map(b => (b.tools > 0 ? [[COLORS.other, b.tools]] : [])), 80),
-    ...MARK_KINDS.map(([kind, label]) => {
-      const marks = t.marks.filter((m: any) => m.kind === kind)
-      if (marks.length === 0) return false
-      return (
-        <Box flexDirection="column" width="100%">
-          {line(s, label, `${count(marks.length)} 次`, true)}
-          {!s.isTerminal && <Svg source={dotsSvg([...new Set<number>(marks.map((m: any) => m.bin))].map(b => (b + 0.5) / t.bins.length), COLORS.other)} alt={`${label}出現的時間`} />}
-        </Box>
-      )
-    }),
-    line(s, at(0), at(1), true),
+    '每次對話的費用',
+    legend(s, [[COLORS.messages, '一般費用'], [COLORS.opening, '重建快取']]),
+    <Box flexDirection="column" width="100%">
+      {line(s, all.length > shown.length ? `最近 ${shown.length} 次，每根長條是一次對話` : '每根長條是一次對話', highest, true)}
+      {s.isTerminal ? <Text color={COLORS.messages} wrap="truncate-end">{sparkOf(shown.map(t => t.usd))}</Text> : <Svg source={barsSvg(columns, 140)} alt={`每次對話的費用，${highest}`} />}
+      {line(s, turnOf(shown[0].n), shown.length >= COLUMNS.least ? turnOf(shown.at(-1).n) : undefined, true)}
+    </Box>,
+    rebuilt.length > 0 && muted(s, `有 ${count(rebuilt.length)} 次對話重建快取，共 ${usd(rebuilt.reduce((n, t) => n + (t.rebuilt.usd ?? 0), 0))}。快取過期後，整段 context 要重新寫入，通常是隔太久才送出訊息。`),
+    ...ranked.slice(0, 3).map(t => (
+      <Box flexDirection="column" gap="xs" width="100%">
+        {line(s, nameOf(t), cost(t))}
+        {meter(s.ui, partsOf(t).map(([color, value]) => ({ id: color, cells: Math.max(1, Math.floor((value / ranked[0].usd) * 100)), color })), s.isTerminal)}
+        {muted(s, join(time(t.ts), `${count(t.requests)} 個請求`, t.rebuilt && rebuild(t.rebuilt)))}
+      </Box>
+    )),
   )
 }
 
@@ -278,7 +276,7 @@ function toolUse(s: Scene) {
   ]
 }
 
-// 回合與事件
+// 對話與事件
 
 function turns(s: Scene) {
   const { Box, Text } = s.ui
@@ -286,12 +284,12 @@ function turns(s: Scene) {
   if (!all) return muted(s, '讀取中…')
   return section(
     s,
-    `回合（${count(all.filter(t => t.n > 0).length)}）`,
+    `對話（${count(all.filter(t => t.n > 0).length)}）`,
     all.length === 0 && muted(s, '還沒有輸入。'),
     ...batch(s, 'turns', all.toReversed(), t => (
       <Box flexDirection="column" width="100%">
         <Text maxLines={2}>{t.n === 0 ? '第一次輸入之前' : `${t.n}. ${t.text}`}</Text>
-        {muted(s, join(time(t.ts), `${count(t.requests)} 個請求`, `${count(t.tools)} 次工具`, `↑${tokens(t.up)} ↓${tokens(t.down)}`))}
+        {muted(s, join(time(t.ts), `${count(t.requests)} 個請求`, `${count(t.tools)} 次工具`, `↑${tokens(t.up)} ↓${tokens(t.down)}`, cost(t), t.rebuilt && rebuild(t.rebuilt)))}
       </Box>
     )),
   )
@@ -312,7 +310,7 @@ function events(s: Scene) {
       <Box flexDirection="column" width="100%">
         {line(s, <Text wrap="truncate-end">{e.name === kind || !e.name ? kind : `${kind} · ${e.name}`}{e.isError && <Text color="error">{' ⚠ 失敗'}</Text>}</Text>, size)}
         {e.detail && <Text dimColor maxLines={2} size="footnote">{e.detail}</Text>}
-        {muted(s, join(time(e.ts), names.get(e.agentId) ?? e.agentId.slice(0, 8), `回合 ${e.turn}`))}
+        {muted(s, join(time(e.ts), names.get(e.agentId) ?? e.agentId.slice(0, 8), turnOf(e.turn)))}
       </Box>
     )
   }
@@ -336,7 +334,7 @@ function events(s: Scene) {
   )
 }
 
-const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), timeline(s), costs(s)], agents, tools: toolUse, turns, events }
+const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), turnCosts(s), costs(s)], agents, tools: toolUse, turns, events }
 
 /** 最小化成小工具時只顯示重點，按鈕在那裡不一定按得到。 */
 function glance({ ui: { Box, Text }, report, band, v }: Scene) {
@@ -373,9 +371,9 @@ export async function drawPane($: EngineInterface, e: any) {
   const range = (isChain: boolean, key: string, label: string) => <Button key={key} label={label} variant={v.isChain === isChain ? 'primary' : 'secondary'} onPress={() => show($, () => ({ isChain, agent: '', cursors: [] }))} />
   return (
     <Box flexDirection="column" gap="lg" width="100%" padding={s.isTerminal ? 0 : 1}>
-      <Box flexDirection="column" gap="xs" width="100%">
-        <Text size="heading" weight="semibold" maxLines={2}>{report.title ?? '未命名的 session'}</Text>
-        {muted(s, `更新於 ${time(report.updatedAt)}`)}
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md" width="100%">
+        <Box flexShrink={1} minWidth={0}><Text size="heading" weight="semibold" wrap="truncate-end">{report.title ?? '未命名的 session'}</Text></Box>
+        <Box flexShrink={0}>{muted(s, `更新於 ${time(report.updatedAt)}`)}</Box>
       </Box>
       {now.error !== undefined && (
         <Box flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">

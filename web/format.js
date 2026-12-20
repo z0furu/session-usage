@@ -22,6 +22,9 @@ export function cost(totals) {
   return totals.usd > 0 ? `${usd(totals.usd)}＋` : '未計價'
 }
 
+/** 一次對話的重建快取：上一個請求之後隔了多久，又花了多少重新寫入。 */
+export const rebuild = r => `重建快取 ${r.usd === null ? `${tokens(r.tokens)} token` : usd(r.usd)}（距上一個請求 ${duration(r.gapMs)}）`
+
 export const count = n => (isNone(n) ? NONE : n.toLocaleString('en-US'))
 
 export const percent = ratio => (isNone(ratio) ? NONE : ratio > 0 && ratio < 0.01 ? '<1%' : `${Math.round(ratio * 100)}%`)

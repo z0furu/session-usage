@@ -1,8 +1,10 @@
-import { promptOf } from './pricing.mjs'
+import { costOf, promptOf } from './pricing.mjs'
 
 const DETAIL_LENGTH = 200
 const IDLE_MS = 15 * 60_000
 const IMAGE_TOKENS = 3000
+/** 正常的請求也會有不到 1% 沒接上快取；真正重建時至少兩成，取中間偏低的值。 */
+const REBUILT_RATIO = 0.05
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/g
 const DETAIL_KEYS = ['description', 'command', 'file_path', 'path', 'pattern', 'query', 'url', 'skill', 'prompt', 'text']
 
@@ -23,6 +25,9 @@ const detailOf = input => {
   return short(known ? input[known] : Object.values(input ?? {}).find(v => typeof v === 'string'))
 }
 
+/** 拿掉 Claude Code 在貼上內容外面加的標籤，只留內容。開頭和結尾的 id 要相同，使用者自己打的標籤不受影響。 */
+export const unwrapPastes = text => text.replace(/^<pasted_content id="([^"]*)">\n([\s\S]*?)\n<\/pasted_content id="\1">$/gm, '$2')
+
 /** 輸入的顯示文字。系統補充的內容拿掉後如果沒有東西，就不算輸入。 */
 function promptText(raw) {
   const text = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim()
@@ -32,7 +37,7 @@ function promptText(raw) {
   if (bash) return short(`! ${bash}`)
   const scheduled = /^<scheduled-task name="([^"]*)"/.exec(text)
   if (scheduled) return short(`排程：${scheduled[1]}`)
-  return /^<(local-command|bash-std|command-message|task-notification)/.test(text) ? '' : short(text)
+  return /^<(local-command|bash-std|command-message|task-notification)/.test(text) ? '' : short(unwrapPastes(text))
 }
 
 /** 一個代理的事件。只保留顯示需要的摘要，不保留完整內容。 */
@@ -218,14 +223,55 @@ export class Activity {
     return low
   }
 
+  /**
+   * 重建快取的請求：上一個請求已經送過的內容，這次沒有從快取讀到，又重新寫入了一次。
+   * 壓縮後的第一個請求內容本來就不同，不算。回傳 請求 → `{ tokens, usd, gapMs }`。
+   */
+  #rebuilds() {
+    const rebuilds = new Map()
+    for (const { log, requests } of this.agents) {
+      const compactedAt = log.events.filter(e => e.kind === 'compact').map(e => e.ts)
+      let last = null
+      for (const r of requests.values()) {
+        if (r.isAdvisor) continue
+        const before = last
+        last = r
+        if (!before || compactedAt.some(ts => ts > before.ts && ts <= r.ts)) continue
+        const sent = promptOf(before.tokens)
+        const written = r.tokens.cacheWrite5m + r.tokens.cacheWrite1h
+        const tokens = Math.min(written, sent - r.tokens.cacheRead)
+        if (tokens <= sent * REBUILT_RATIO) continue
+        const cost = costOf(r)
+        rebuilds.set(r, { tokens, usd: cost && ((cost.cacheWrite5m + cost.cacheWrite1h) * tokens) / written, gapMs: Date.parse(r.ts) - Date.parse(before.ts) })
+      }
+    }
+    return rebuilds
+  }
+
+  /** 每次對話的用量，從輸入到下一次輸入之前，包含子代理。`rebuilt.gapMs` 是重建最多的那個請求距離上一個請求的時間。 */
   turns() {
-    const turns = [null, ...this.starts].map((e, n) => ({ n, ts: e?.ts ?? null, text: e?.detail ?? null, requests: 0, tools: 0, up: 0, down: 0 }))
+    const rebuilds = this.#rebuilds()
+    const turns = [null, ...this.starts].map((e, n) => ({ n, ts: e?.ts ?? null, text: e?.detail ?? null, requests: 0, tools: 0, up: 0, down: 0, usd: 0, unpriced: {}, rebuilt: null }))
+    const most = new Map()
     for (const { log, requests } of this.agents) {
       for (const r of requests.values()) {
         const turn = turns[this.#turnAt(r.ts)]
         if (!r.isAdvisor) turn.requests++
         turn.up += promptOf(r.tokens)
         turn.down += r.tokens.output
+        const cost = costOf(r)
+        if (cost) turn.usd += Object.values(cost).reduce((a, b) => a + b, 0)
+        else turn.unpriced[r.model] = (turn.unpriced[r.model] ?? 0) + 1
+        const rebuilt = rebuilds.get(r)
+        if (!rebuilt) continue
+        const isMost = rebuilt.tokens > (most.get(turn) ?? 0)
+        if (isMost) most.set(turn, rebuilt.tokens)
+        const sum = turn.rebuilt
+        turn.rebuilt = {
+          tokens: (sum?.tokens ?? 0) + rebuilt.tokens,
+          usd: rebuilt.usd === null ? (sum?.usd ?? null) : (sum?.usd ?? 0) + rebuilt.usd,
+          gapMs: isMost ? rebuilt.gapMs : sum.gapMs,
+        }
       }
       for (const call of log.calls.values()) turns[this.#turnAt(call.ts)].tools++
     }

@@ -14,6 +14,9 @@ const AGENT_KINDS = { main: '主代理', subagent: '子代理', subprocess: '子
 
 export const labelOf = a => (a.kind === 'main' ? '主代理' : (a.description ?? a.name ?? `${AGENT_KINDS[a.kind]} ${a.id.slice(0, 8)}`))
 
+/** 事件屬於第幾次對話。 */
+export const turnOf = n => (n === 0 ? '第一次輸入之前' : `第 ${n} 次對話`)
+
 /** 一個模型送出的 token，包含快取。 */
 export const upOf = t => t.input + t.cacheRead + t.cacheWrite5m + t.cacheWrite1h
 

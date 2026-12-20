@@ -27,7 +27,7 @@ const report = (over = {}) => {
 }
 const bins = Array.from({ length: 120 }, (_, n) => ({ requests: n % 3, tools: n % 2, models: n % 3 ? { 'claude-opus-5-5': n % 3 } : {} }))
 const ACTIVITY = {
-  turns: Array.from({ length: 30 }, (_, n) => ({ n: n + 1, ts: '2026-12-19T00:00:00.000Z', text: `輸入 ${n + 1}`, requests: 1, tools: 2, up: 10, down: 5 })),
+  turns: Array.from({ length: 30 }, (_, n) => ({ n: n + 1, ts: '2026-12-19T00:00:00.000Z', text: `輸入 ${n + 1}`, requests: 1, tools: 2, up: 10, down: 5, usd: n === 6 ? 2.2 : 0.1, unpriced: {}, rebuilt: n === 6 ? { tokens: 270_000, usd: 2.16, gapMs: 78_840_000 } : null })),
   timeline: { start: '2026-12-19T00:00:00.000Z', end: '2026-12-19T01:00:00.000Z', binMs: 30_000, bins, marks: [{ kind: 'compact', agentId: SID, bin: 5, name: null }] },
   shells: [], usage: { tools: [{ name: 'Read', count: 7, errors: 1, input: 100, result: 900 }], mcp: [], skills: [] },
   away: { longestMs: 60_000, medianMs: 30_000, count: 2 }, handoffs: { a1: { dispatch: 100, report: 200 } }, counts: { [SID]: { tools: 7, shells: 0 } },
@@ -67,13 +67,13 @@ const open = async ($: any, clock: any, surface = 'desktop', props = {}) => {
 const words = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text).join('\n')
 
 for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
-  test(`${surface}：總覽顯示累計、費用和時間軸，每個分頁都畫得出來`, async ($, on) => {
+  test(`${surface}：總覽顯示累計、費用和每次對話的費用，每個分頁都畫得出來`, async ($, on) => {
     const seen = world(on)
     const ui = await open($, seen.clock, surface)
     const said = await words(ui)
-    for (const part of ['測試標題', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', 'Opus 5.5', '時間軸']) expect(said).toContain(part)
+    for (const part of ['測試標題', '1.5m', '20.0k', '$3.50', '$3.60', '快取讀取', 'Opus 5.5', '每次對話的費用', '最貴的一次 $2.20', '7. 輸入 7', '重建快取 $2.16（距上一個請求 21h54m）']) expect(said).toContain(part)
     expect([...seen.tokens]).toEqual(['Bearer secret'])
-    for (const [tab, part] of [['agents', '任務 a2'], ['tools', 'Read'], ['turns', '輸入 30'], ['events', '指令 2']]) {
+    for (const [tab, part] of [['agents', '任務 a2'], ['tools', 'Read'], ['turns', '輸入 30'], ['turns', '對話（30）'], ['events', '指令 2'], ['events', '第 1 次對話']]) {
       await ui.press({ key: `tab-${tab}` })
       await seen.clock.advance(1)
       expect(await words(ui)).toContain(part)
@@ -81,6 +81,27 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
     await ui.unmount()
   })
 }
+
+for (const [name, turns] of [
+  ['只有一次對話', ACTIVITY.turns.slice(0, 1)],
+  ['全部沒有公布價格', ACTIVITY.turns.map(t => ({ ...t, usd: 0, unpriced: { x: 1 }, rebuilt: null }))],
+] as const) {
+  test(`${name}時，不顯示每次對話的費用`, async ($, on) => {
+    const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, turns }) : undefined) })
+    const ui = await open($, seen.clock)
+    expect(await words(ui)).not.toContain('每次對話的費用')
+    await ui.unmount()
+  })
+}
+
+test('標題和更新時間在同一行，標題太長時省略', async ($, on) => {
+  const seen = world(on, { report: () => report({ title: '很長的標題'.repeat(30) }) })
+  const ui = await open($, seen.clock)
+  const title = await ui.find({ type: 'Text', text: /很長的標題/ })
+  expect(title.props.wrap).toBe('truncate-end')
+  expect(await words(ui)).toContain('更新於')
+  await ui.unmount()
+})
 
 test('開啟面板不會打開瀏覽器；只有按「在瀏覽器開啟」才會', async ($, on) => {
   const seen = world(on)

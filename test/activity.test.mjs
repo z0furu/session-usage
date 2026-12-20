@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 import { Activity, AgentLog, estimate } from '../core/activity.mjs'
 import { Links } from '../core/discover.mjs'
-import { Ledger } from '../core/ledger.mjs'
+import { Ledger, totalsOf } from '../core/ledger.mjs'
 import { SessionReader } from '../core/session.mjs'
 import { assistant, lines, sid, tempConfig, writeAgent, writeSession } from './helpers.mjs'
 
@@ -42,6 +42,40 @@ test('只有一般輸入和排程會開啟新回合', () => {
   ]).turns()
   assert.deepEqual(turns.map(t => [t.n, t.text, t.requests, t.tools]), [[0, null, 1, 0], [1, '第一題', 2, 1], [2, '/review main', 1, 0], [3, '排程：早報', 0, 0]])
   assert.equal(turns[1].up, 222)
+})
+
+test('貼上的內容不顯示外層標籤，使用者自己打的標籤保留', () => {
+  const paste = (text, id = '5cc9') => `<pasted_content id="${id}">\n${text}\n</pasted_content id="${id}">`
+  const activity = of([
+    say(1, `\n\n${paste('第一行\n第二行')}\n`),
+    say(2, `看這個\n${paste('甲', 'a1')}\n還有\n${paste('乙', 'b2')}`),
+    say(3, '出現了 <pasted_content id="5cc9">'),
+    say(4, paste(notice('x', 'y', 'completed'))),
+    queued(5, paste('插話')),
+  ])
+  const texts = activity.turns().map(t => t.text)
+  assert.deepEqual(texts.slice(0, 3), ['第一行 第二行', '看這個 甲 還有 乙', '出現了 <pasted_content id="5cc9">'])
+  assert.match(texts[3], /^<task-notification>/)
+  assert.equal(activity.events({ kind: 'user' }).items[0].detail, '插話')
+})
+
+test('每次對話的費用相加等於總費用，並標出重建快取', () => {
+  const size = (read, write) => ({ input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: write, cache_creation: { ephemeral_1h_input_tokens: write }, output_tokens: 0 })
+  const boundary = { type: 'system', subtype: 'compact_boundary', uuid: 'c', timestamp: at(2000), compactMetadata: { trigger: 'auto' } }
+  const spoke = [
+    say(0, '開場'), ask(0, 'a', [], { usage: size(0, 100_000) }), ask(1, 'b', [], { usage: size(99_900, 50_100) }),
+    say(5, '接著問'), ask(5, 'c', [], { usage: size(150_000, 1000) }),
+    say(1445, '隔天'), ask(1445, 'd', [], { usage: size(51_000, 110_000) }), ask(1446, 'e', [], { usage: size(161_000, 10) }),
+    boundary, say(2001, '壓縮後'), ask(2001, 'f', [], { usage: size(40_000, 60_000) }),
+    say(2100, '未計價'), ask(2100, 'g', [], { model: 'claude-none-9', usage: size(0, 100_000) }),
+  ]
+  const m = agent('m', spoke)
+  const turns = new Activity([m, agent('s', [ask(6, 'h', [], { usage: size(0, 1000) })], { kind: 'subagent', parentId: 'm' })]).turns()
+  const total = totalsOf(m.requests).usd + 0.008
+  assert.ok(Math.abs(turns.reduce((n, t) => n + t.usd, 0) - total) < 1e-9)
+  // 只有隔天那次重寫了之前已經快取的 100,000；新增的 10,000 不算，壓縮後的第一個請求也不算。
+  assert.deepEqual(turns.slice(0, 4).map(t => t.rebuilt && [t.rebuilt.tokens, +t.rebuilt.usd.toFixed(6), t.rebuilt.gapMs]), [null, null, [100_000, 0.8, 1440 * 60_000], null])
+  assert.deepEqual([turns[4].usd, turns[4].unpriced, turns[4].rebuilt], [0, { 'claude-none-9': 1 }, { tokens: 100_000, usd: null, gapMs: 99 * 60_000 }])
 })
 
 test('無人介入時間的中位數與最長，插話會結束一段', () => {

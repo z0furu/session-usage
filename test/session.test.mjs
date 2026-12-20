@@ -204,6 +204,12 @@ test('名稱依序採用自訂名稱、自動名稱、第一句話', async t => 
   assert.equal((await session.refresh()).title, '自訂')
 })
 
+test('第一句話是貼上的內容時，名稱不含外層標籤', async t => {
+  const config = await tempConfig(t)
+  await writeSession(config, 'p', S, [user({ text: '\n\n<pasted_content id="5cc9">\n貼上的\n內容\n</pasted_content id="5cc9">\n' })])
+  assert.equal((await reader(config).refresh()).title, '貼上的 內容')
+})
+
 test('沒有完成標記時，依最近更新時間判斷是否執行中', async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 1))

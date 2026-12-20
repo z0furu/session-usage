@@ -42,7 +42,7 @@ export function render(root, state) {
       tile('累計 ↓ 產生', tokens(total?.down), since && `主代理上次壓縮後 ${tokens(since.down)}`),
       tile('估算費用', cost(total), `官方計數 ${usd(official)}`),
       tile('請求', count(total?.requests), `${count(tools)} 次工具呼叫`, `${count(agentCount)} 個代理`),
-      tile('回合', count(turns)),
+      tile('對話', count(turns)),
       tile('壓縮', compactions === null ? '—' : `${count(compactions)} 次`, compactions > 0 && `共釋放 ${tokens(freed)}`),
       tile('無人介入執行', duration(away?.longestMs), '最長一段', `中位數 ${duration(away?.medianMs)}`),
     ),
