@@ -83,6 +83,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+test('長條依序是陶土橘、梅紫、灰、淡紅；桌面版多包一層才不會被按鈕撐高，終端機版用欄數才不會消失', async ($, on) => {
+  world(on)
+  await start($)
+  for (const [surface, rest, outer] of [['desktop', ['#8f8a7e40', '#d8526966'], ['100%', '100%']], ['terminal', ['userMessageBackground', '#a8616c'], [80]]] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    // 上方 UI 的最後幾個 Box 就是長條：先是外層，再來是四段。
+    const boxes = (await ui.findAll({ type: 'Box' })).map(b => b.props as any).slice(-4 - outer.length)
+    expect(boxes.slice(0, outer.length).map(b => [b.width, b.backgroundColor])).toEqual(outer.map(width => [width, undefined]))
+    expect(boxes.slice(outer.length).map(b => [b.width, b.backgroundColor])).toEqual([['5%', '#d97757'], ['26%', '#7f74d6'], ['66%', rest[0]], ['3%', rest[1]]])
+    await ui.unmount()
+  }
+})
+
 test('這個畫面放不下面板時說明原因', async ($, on) => {
   const seen = world(on, { open: () => ({ value: { isPlaced: false, reason: 'no-surface' } }) })
   await start($)

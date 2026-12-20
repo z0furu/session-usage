@@ -1,6 +1,7 @@
 // 長條圖。用 SVG 畫，終端機沒有 SVG，改用文字長條。
 
-export const COLORS = { messages: '#338ced', opening: '#e76624' }
+// 配色參考 session-lens：梅紫、陶土橘，加上偏暖的灰。淺色和深色主題共用同一組，網頁的 `--series-1`、`--series-2` 也要一致。
+export const COLORS = { messages: '#7f74d6', opening: '#d97757' }
 
 const WIDTH = 1000
 const GAP = 3

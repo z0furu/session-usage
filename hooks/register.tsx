@@ -94,7 +94,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         <Button plain key="bar" label="Context 用量，按下查看詳情" onPress={open}>
-          {meter({ Box }, segmentsOf(now, 100), isTerminal)}
+          {meter({ Box }, segmentsOf(now, 100), isTerminal, isTerminal ? e.props.bodyColumns : undefined)}
         </Button>
       </Box>
     )
