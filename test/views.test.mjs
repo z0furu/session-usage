@@ -133,9 +133,9 @@ test('費用依模型與 effort 列出；活動資料還沒載入時不顯示', 
 
 test('累計按下才讀取，切換天數重新讀取；載入失敗時保留內容並重試', async () => {
   const view = await import(`../web/views/history.js?${++copies}`)
-  const sum = usd => ({ requests: 2, up: 10, down: 5, usd, unpriced: {} })
+  const sum = usd => ({ requests: 2, up: 10, down: 5, cacheRead: 9, usd, unpriced: {} })
   const opus = { model: 'claude-opus-5-5', effort: 'high', isFast: false, isAdvisor: false }
-  const body = { days: 30, unit: 'week', firstAt: '2026-11-27T02:00:00.000Z', sessions: 20, failed: 0, total: sum(8), periods: [{ start: '2026-12-07', ...sum(0) }, { start: '2026-12-14', ...sum(8) }], projects: [{ path: '/p/app', name: 'app', sessions: 20, ...sum(8) }], kinds: { opening: 4, others: 0, rebuilt: 0 }, models: [{ ...opus, isOther: false, sessions: 20, ...sum(6) }, { ...opus, effort: 'medium', isOther: true, sessions: 3, ...sum(2) }], top: [{ id: 'abcdefghij', title: null, project: null, lastAt: null, ...sum(2), models: [{ ...opus, isOther: true, ...sum(1) }], agents: [{ kind: 'subagent', name: 'Review Task 3', models: [opus], ...sum(1) }] }], most: { count: 2, usd: 6 } }
+  const body = { days: 30, unit: 'week', firstAt: '2026-11-27T02:00:00.000Z', sessions: 20, failed: 0, total: sum(8), periods: [{ start: '2026-12-07', ...sum(0) }, { start: '2026-12-14', ...sum(8) }], projects: [{ path: '/p/app', name: 'app', sessions: 20, ...sum(8) }], kinds: { opening: 4, others: 0, rebuilt: 0 }, kindTokens: { opening: 6, others: 0, rebuilt: 0 }, models: [{ ...opus, isOther: false, sessions: 20, ...sum(6) }, { ...opus, effort: 'medium', isOther: true, sessions: 3, ...sum(2) }], top: [{ id: 'abcdefghij', title: null, project: null, lastAt: null, ...sum(2), models: [{ ...opus, isOther: true, ...sum(1) }], agents: [{ kind: 'subagent', name: 'Review Task 3', models: [opus], ...sum(1) }] }], most: { count: 2, usd: 6, tokens: 12 } }
   const calls = []
   let isBroken = false
   const state = { ...stateOf([agent('m', emptyTotals())]), getAll: async path => (calls.push(path), isBroken ? Promise.reject(new Error('500')) : body) }
@@ -150,6 +150,12 @@ test('累計按下才讀取，切換天數重新讀取；載入失敗時保留�
   // 最近的排最上面。
   assert.match(root.textContent, /12\/14 起.*12\/7 起/s)
   view.render(root, state)
+  assert.equal(calls.length, 1)
+  assert.equal(root.byKey('by-usd').attributes['aria-pressed'], 'true')
+  root.byKey('by-tokens').click()
+  for (const part of [/每週的 Token 量/, /共 15 token/, /快取讀取 90%/, /Token 最多的 session/, /Token 最多的 2 個（共 20 個）占 80%/, /相加不等於總 Token 量/]) assert.match(root.textContent, part)
+  assert.doesNotMatch(root.textContent, /\$|最貴|的費用|總費用/)
+  // 資料已經有了，切換時不用重新讀取。
   assert.equal(calls.length, 1)
   isBroken = true
   root.byKey('days-7').click()

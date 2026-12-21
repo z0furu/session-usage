@@ -1,6 +1,6 @@
 // 網頁和 Claude Code 面板共用的計算，兩邊才會顯示同樣的數字。不碰畫面。
 
-import { count, modelName, percent, tokens, usd } from './format.js'
+import { cost, count, modelName, percent, tokens, usd } from './format.js'
 
 export const COST_KINDS = [
   ['input', '輸入'],
@@ -44,6 +44,32 @@ export const HISTORY_KINDS = [
   ['others', '子代理和另外開的 Claude'],
   ['rebuilt', '重建快取'],
 ]
+/** 最多列出幾個 session，和 `core/history.mjs` 的 `TOP` 相同。 */
+const HISTORY_TOP = 10
+const tokensOf = x => x.up + x.down
+/**
+ * 累計可以顯示費用或 Token 量。`of` 是拿來排名和計算占比的數字，`text` 是一列顯示的文字，
+ * `format` 只給一個數字時使用。Token 量包含快取讀取，和畫面上的 ↑↓ 相加一致。
+ */
+export const HISTORY_MEASURES = {
+  usd: { label: '費用', amount: '的費用', all: '總費用', top: '最貴', of: x => x.usd, text: cost, format: usd },
+  tokens: { label: 'Token', amount: '的 Token 量', all: '總 Token 量', top: 'Token 最多', of: tokensOf, text: x => tokens(tokensOf(x)), format: tokens },
+}
+/** 依顯示的單位排名，並取出那個單位的內容占比。 */
+export function historyBy(data, by) {
+  const { of } = HISTORY_MEASURES[by]
+  const ranks = list => [...list].sort((a, b) => of(b) - of(a) || b.requests - a.requests)
+  return {
+    ...data,
+    projects: ranks(data.projects),
+    models: ranks(data.models),
+    kinds: by === 'tokens' ? data.kindTokens : data.kinds,
+    top: ranks(data.top).slice(0, HISTORY_TOP).map(s => ({ ...s, models: ranks(s.models), agents: ranks(s.agents) })),
+  }
+}
+/** ↑ 裡有多少是從快取讀取的。 */
+export const cacheShare = x => percent(x.up > 0 ? x.cacheRead / x.up : null)
+export const cacheNote = x => `快取讀取 ${cacheShare(x)}`
 /** 主代理，或它派出去的其他代理。 */
 export const roleLabel = isOther => (isOther ? OPENING_PARTS.others : AGENT_KINDS.main)
 /** 派出去的一個代理：子代理用派工說明當名稱。 */
@@ -57,11 +83,12 @@ export function periodLabel(start, unit) {
 }
 
 /** 累計的說明：從哪一天開始、最貴的幾個占多少、有沒有漏算。沒有的是 `null`。 */
-export function historyNotes({ firstAt, most, sessions, total, failed }) {
+export function historyNotes({ firstAt, most, sessions, total, failed }, by) {
   const first = firstAt && new Date(firstAt)
+  const { of, top } = HISTORY_MEASURES[by]
   return {
     from: first ? `最早的紀錄是 ${first.getMonth() + 1}/${first.getDate()}。Claude Code 會自動清掉舊紀錄，更早的用量不在這裡。` : null,
-    most: most && total.usd > 0 ? `最貴的 ${count(most.count)} 個（共 ${count(sessions)} 個）占 ${percent(most.usd / total.usd)}，先從這些開始檢查。` : null,
+    most: most && of(total) > 0 ? `${top}的 ${count(most.count)} 個（共 ${count(sessions)} 個）占 ${percent(most[by] / of(total))}，先從這些開始檢查。` : null,
     failed: failed > 0 ? `有 ${count(failed)} 個檔案或資料夾讀取失敗，合計可能不完整。` : null,
   }
 }

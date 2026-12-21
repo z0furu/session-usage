@@ -28,11 +28,13 @@ export async function projectOf(cwd) {
   return SCRATCH.test(from) ? null : from
 }
 
-const sums = () => ({ requests: 0, up: 0, down: 0, usd: 0, unpriced: {} })
+/** `cacheRead` 是 `up` 裡從快取讀取的部分。 */
+const sums = () => ({ requests: 0, up: 0, down: 0, cacheRead: 0, usd: 0, unpriced: {} })
 function addTo(sum, r) {
   if (!r.isAdvisor) sum.requests++
   sum.up += r.up
   sum.down += r.down
+  sum.cacheRead += r.cacheRead
   if (r.usd === null) sum.unpriced[r.model] = (sum.unpriced[r.model] ?? 0) + 1
   else sum.usd += r.usd
 }
@@ -41,9 +43,10 @@ const entryOf = (map, key, make) => {
   return map.get(key)
 }
 const addSums = (sum, more) => {
-  for (const key of ['requests', 'up', 'down', 'usd']) sum[key] += more[key]
+  for (const key of ['requests', 'up', 'down', 'cacheRead', 'usd']) sum[key] += more[key]
   for (const [model, n] of Object.entries(more.unpriced)) sum.unpriced[model] = (sum.unpriced[model] ?? 0) + n
 }
+const tokensOf = sum => sum.up + sum.down
 /** 由費用高到低。 */
 const ranks = map => [...map.values()].sort((a, b) => b.usd - a.usd || b.requests - a.requests)
 
@@ -147,9 +150,12 @@ export class History {
         isAdvisor: r.isAdvisor,
         up: promptOf(r.tokens),
         down: r.tokens.output,
+        cacheRead: r.tokens.cacheRead,
         usd: cost && Object.values(cost).reduce((a, b) => a + b, 0),
         opening: r.isAdvisor ? 0 : (prefixUsdOf(r, opening) ?? 0),
         rebuilt: rebuilds.get(r)?.usd ?? 0,
+        openingTokens: r.isAdvisor ? 0 : Math.min(opening, promptOf(r.tokens)),
+        rebuiltTokens: rebuilds.get(r)?.tokens ?? 0,
       }
     }
     this.#files.set(path, { path, sid, kind, ino, size, mtimeMs, bornAt: birthtimeMs, title: kind === 'main' ? reader.title : (reader.meta.description ?? reader.meta.agentType ?? null), project: await this.#projectFor(reader.cwds), requests: [...requests.values()].map(summaryOf) })
@@ -174,6 +180,7 @@ export class History {
 
     const total = sums()
     const kinds = { opening: 0, others: 0, rebuilt: 0 }
+    const kindTokens = { ...kinds }
     const sessions = new Map()
     const models = new Map()
     /** 模型那一組 → 用過它的 session。 */
@@ -205,7 +212,12 @@ export class History {
         }
         kinds.opening += r.opening
         kinds.rebuilt += r.rebuilt
-        if (isOther) kinds.others += r.usd ?? 0
+        kindTokens.opening += r.openingTokens
+        kindTokens.rebuilt += r.rebuiltTokens
+        if (isOther) {
+          kinds.others += r.usd ?? 0
+          kindTokens.others += tokensOf(r)
+        }
       }
     }
 
@@ -219,7 +231,10 @@ export class History {
     const nameOf = path => (path === null ? null : named.filter(n => n === basename(path)).length > 1 ? `${basename(dirname(path))}/${basename(path)}` : basename(path))
 
     const ranked = ranks(sessions)
+    const byTokens = [...ranked].sort((a, b) => tokensOf(b) - tokensOf(a) || b.requests - a.requests)
+    const isTop = new Set([...ranked.slice(0, TOP), ...byTokens.slice(0, TOP)])
     const mostCount = Math.ceil(ranked.length / 10)
+    const mostOf = (list, of) => list.slice(0, mostCount).reduce((n, s) => n + of(s), 0)
     return {
       days,
       unit,
@@ -229,15 +244,17 @@ export class History {
       periods: periodsBetween(periods, days > 0 ? Math.max(since, firstAt) : firstAt, now, unit),
       projects: ranks(projects).map(p => ({ ...p, name: nameOf(p.path) })),
       kinds,
+      kindTokens,
       models: ranks(models).map(m => ({ ...m, sessions: usedBy.get(m).size })),
-      top: ranked.slice(0, TOP).map(({ path, lastAt, ...s }) => ({
+      // 費用和 Token 量各自的前幾名都要有，畫面再依顯示的單位排序。
+      top: ranked.filter(s => isTop.has(s)).map(({ path, lastAt, ...s }) => ({
         ...s,
         project: nameOf(path),
         lastAt: lastAt > 0 ? new Date(lastAt).toISOString() : null,
         models: ranks(s.models),
         agents: ranks(s.agents).map(a => ({ ...a, models: ranks(a.models).map(settingOf) })),
       })),
-      most: ranked.length > TOP ? { count: mostCount, usd: ranked.slice(0, mostCount).reduce((n, s) => n + s.usd, 0) } : null,
+      most: ranked.length > TOP ? { count: mostCount, usd: mostOf(ranked, s => s.usd), tokens: mostOf(byTokens, tokensOf) } : null,
       failed: this.#failed,
     }
   }
