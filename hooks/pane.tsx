@@ -23,18 +23,15 @@ type Scene = { ui: any; show: (change: (v: PaneView) => Partial<PaneView>) => Pr
 /** 還沒用到的部分，和自動壓縮之後的空間。終端機不支援半透明，所以分開設定。 */
 const restOf = (isTerminal: boolean) => (isTerminal ? { free: 'userMessageBackground', buffer: '#a8616c' } : { free: '#8f8a7e40', buffer: '#d8526966' })
 
-/**
- * 一條分段的長條。`cells` 是百分比，總和不到 100 時，其餘畫成還沒用到的部分。
- * 終端機的按鈕寬度由內容決定，放在按鈕裡時 `width` 要給欄數，用 100% 會變成 0。
- */
-export function meter({ Box }: any, segments: { id: string; cells: number; color?: string }[], isTerminal: boolean, width: number | string = '100%') {
+/** 一條分段的長條。`cells` 是百分比，總和不到 100 時，其餘畫成還沒用到的部分。不能放進 `Button`。 */
+export function meter({ Box }: any, segments: { id: string; cells: number; color?: string }[], isTerminal: boolean) {
   const colors: Record<Segment['id'], string> = { ...COLORS, ...restOf(isTerminal) }
   const left = 100 - segments.reduce((n, s) => n + s.cells, 0)
   const bars = [...segments, ...(left > 0 ? [{ id: 'free', cells: left, color: undefined }] : [])].map(s => (
     <Box width={`${s.cells}%`} height="100%" backgroundColor={s.color ?? colors[s.id as Segment['id']]} />
   ))
-  if (isTerminal) return <Box flexDirection="row" width={width} height={1}>{bars}</Box>
-  // 外層不能省：桌面版會把按鈕裡唯一的 Box 撐高到一整行。圓角只能靠框線取得，所以框線設成透明。
+  if (isTerminal) return <Box flexDirection="row" width="100%" height={1}>{bars}</Box>
+  // 圓角只能靠框線取得，所以框線設成透明。
   return (
     <Box flexDirection="row" alignItems="center" width="100%">
       <Box flexDirection="row" columnGap={0.25} width="100%" height={0.5} borderStyle="round" borderColor="#00000000" padding={0} overflow="hidden">{bars}</Box>

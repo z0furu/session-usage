@@ -78,7 +78,6 @@ export const register: Register = on => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const open = () => openPane($)
     const { percent, size } = usedOf(now)
-    const isTerminal = e.surface === 'terminal'
     return (
       <Box flexDirection="column" gap="xs" width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="md" width="100%">
@@ -93,9 +92,8 @@ export const register: Register = on => {
             <Button key="open" label="詳情" onPress={open} />
           </Box>
         </Box>
-        <Button plain key="bar" label="Context 用量，按下查看詳情" onPress={open}>
-          {meter({ Box }, segmentsOf(now, 100), isTerminal, isTerminal ? e.props.bodyColumns : undefined)}
-        </Button>
+        {/* 不要放進 Button：舊版 Claude Code（例如 2.1.332）的按鈕只能放文字，放了 Box 就整段都不畫。 */}
+        {meter({ Box }, segmentsOf(now, 100), e.surface === 'terminal')}
       </Box>
     )
   })
