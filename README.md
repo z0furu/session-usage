@@ -4,6 +4,37 @@ Claude Code 外掛，顯示目前 session 的 Context 用量，並在 Claude Cod
 
 資料只從這台電腦的 session 紀錄讀取，不會修改紀錄，也不會傳到網路上。實際的讀寫範圍見[安裝前可以先確認](#安裝前可以先確認)。
 
+## 畫面
+
+以下是終端機版的畫面，桌面版的內容相同，外觀略有不同。圖中的專案、對話和金額都是虛構的示範資料。
+
+**對話框上方**會多一條 Context 用量：
+
+<img src="docs/images/band.png" width="720" alt="對話框上方顯示 Context 23%、232.4k / 1m、還有 734.6k 才自動壓縮，下面是分段長條，右邊有「詳情」按鈕">
+
+**按「詳情」**，在旁邊開啟用量面板：
+
+<img src="docs/images/panel.png" width="860" alt="左邊是對話，右邊是用量面板的總覽：累計送出 9.8m、產生 77.0k、估算費用 $6.94，以及 Context 長條">
+
+**每次對話的費用**，看得出哪一次最貴，以及是不是因為快取過期：
+
+<img src="docs/images/turns.png" width="600" alt="每次對話的費用：最貴的一次 $1.95，其中 $1.37 是隔了 1 小時 16 分後重建快取">
+
+**代理**，列出主代理和每個子代理的模型、用量和費用：
+
+<img src="docs/images/agents.png" width="600" alt="代理分頁：主代理 $5.80，以及三個已完成的子代理各自的模型和費用">
+
+**累計**，這台電腦所有 session 的費用：
+
+<img src="docs/images/history.png" width="600" alt="累計分頁：30 天共 $79.59，依每週、專案和最貴的 session 列出">
+
+<details>
+<summary>在瀏覽器開啟的網頁（選用）</summary>
+
+<img src="docs/images/web.png" width="860" alt="本機網頁：累計數字、Context 長條、開場內容的費用和各種 token 的費用">
+
+</details>
+
 ## 功能
 
 - **對話框上方**：Context 用量、長條、距離自動壓縮還有多少。收到 Claude 第一次回覆後出現。
