@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { helperLabel, modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
+import { helperLabel, historyBy, historyNotes, modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
 
 const totals = (over = {}) => ({ requests: 3, up: 1000, down: 50, usd: 1, unpriced: {}, tokens: { cacheRead: 900 }, ...over })
 const agent = (id, over = {}) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', status: 'running', isStale: false, totals: totals(), sinceCompact: null, ...over })
@@ -61,4 +61,17 @@ test('說明費用有多少來自子代理和子程序', () => {
 test('子代理以派工說明當名稱，另外開的 Claude 標示出來', () => {
   const it = { kind: 'subagent', name: 'Review Task 3' }
   assert.deepEqual([it, { ...it, name: null }, { kind: 'subprocess', name: '跑測試' }, { kind: 'subprocess', name: null }].map(helperLabel), ['Review Task 3', '子代理', '另外開的 Claude：跑測試', '另外開的 Claude'])
+})
+
+test('累計可以依費用或 Token 量排名，兩種各取前 10 名', () => {
+  const row = (id, usd, up) => ({ id, requests: 1, up, down: 5, cacheRead: 0, usd, unpriced: {}, models: [], agents: [] })
+  const top = Array.from({ length: 11 }, (_, n) => row(n, 11 - n, n * 100))
+  const data = { sessions: 11, total: row('all', 66, 5500), periods: [], projects: [row('a', 2, 10), row('b', 1, 20)], models: [row('m', 2, 10), row('n', 1, 20)], kinds: { opening: 1 }, kindTokens: { opening: 9 }, top, most: { count: 2, usd: 21, tokens: 1910 } }
+  const ids = list => list.map(x => x.id)
+  const byUsd = historyBy(data, 'usd')
+  assert.deepEqual([ids(byUsd.top), ids(byUsd.projects), ids(byUsd.models), byUsd.kinds], [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], ['a', 'b'], ['m', 'n'], { opening: 1 }])
+  const byTokens = historyBy(data, 'tokens')
+  assert.deepEqual([ids(byTokens.top), ids(byTokens.projects), ids(byTokens.models), byTokens.kinds], [[10, 9, 8, 7, 6, 5, 4, 3, 2, 1], ['b', 'a'], ['n', 'm'], { opening: 9 }])
+  assert.match(historyNotes(data, 'usd').most, /^最貴的 2 個（共 11 個）占 32%/)
+  assert.match(historyNotes(data, 'tokens').most, /^Token 最多的 2 個（共 11 個）占 35%/)
 })

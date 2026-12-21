@@ -14,7 +14,7 @@ const POLL_MS = 3_000
 /** 累計最多多久重讀一次。別的 session 也會讓它變動，不能只看目前這個 session。 */
 const HISTORY_MS = 30_000
 
-const START: PaneView = { tab: 'overview', days: 30, isChain: false, agent: '', kind: '', cursors: [], more: {}, open: [] }
+const START: PaneView = { tab: 'overview', days: 30, by: 'usd', isChain: false, agent: '', kind: '', cursors: [], more: {}, open: [] }
 const view = atom({ plugin: 'session-usage', key: 'view' } as const, START)
 /** 資料放在模組變數（可能很大），這裡只記錄更新次數，讓面板知道要重畫。 */
 const beat = atom({ plugin: 'session-usage', key: 'beat' } as const, 0)
@@ -57,7 +57,7 @@ export function load($: EngineInterface): Promise<void> {
 
 async function loadOnce($: EngineInterface) {
   const sessionId = await $.session.id()
-  if (loaded && loaded.sessionId !== sessionId) await update($, view, v => ({ ...START, tab: v.tab, days: v.days ?? START.days }))
+  if (loaded && loaded.sessionId !== sessionId) await update($, view, v => ({ ...START, tab: v.tab, days: v.days ?? START.days, by: v.by ?? START.by }))
   if (loaded?.sessionId !== sessionId) loaded = { sessionId, parts: {} }
   const now = loaded
   const paths = pathsOf(await current($))

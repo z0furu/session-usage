@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { PaneTab, PaneView } from '../types'
 import { cost, count, duration, modelName, percent, rebuild, time, tokens, usd } from '../web/format.js'
-import { COST_KINDS, EVENT_KINDS, HISTORY_KINDS, HISTORY_RANGES, helperLabel, historyNotes, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, periodLabel, projectLabel, roleLabel, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
+import { cacheNote, cacheShare, COST_KINDS, EVENT_KINDS, HISTORY_KINDS, HISTORY_MEASURES, HISTORY_RANGES, helperLabel, historyBy, historyNotes, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, periodLabel, projectLabel, roleLabel, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
 import { segmentsOf } from './band'
 import type { Segment } from './band'
 import { barsSvg, COLORS, sparkOf } from './chart'
@@ -279,11 +279,14 @@ function turnCosts(s: Scene) {
 // 累計
 
 const PERIODS_SHOWN = 12
+/** 清單裡的快取讀取占比。縮短成兩個字，窄面板才放得進同一行。 */
+const shortCache = (x: any) => `快取 ${cacheShare(x)}`
 
-/** 一個 session 的明細：主代理和派出去的代理各用了哪些模型，以及每個代理的費用。占比以這個 session 為準。 */
+/** 一個 session 的明細：主代理和派出去的代理各用了哪些模型，以及每個代理的費用或 Token 量。占比以這個 session 為準。 */
 function sessionDetails(s: Scene, key: string, t: any) {
   const { Box, Text } = s.ui
-  const right = (x: any) => (x.usd > 0 ? `${cost(x)} · ${percent(x.usd / t.usd)}` : cost(x))
+  const { of, text } = HISTORY_MEASURES[s.v.by]
+  const right = (x: any) => (of(x) > 0 ? `${text(x)} · ${percent(of(x) / of(t))}` : text(x))
   // 角色名稱比較長，自己一行，窄面板才看得到完整的模型和 effort。
   const title = (text: string) => <Text size="footnote" weight="semibold">{text}</Text>
   return (
@@ -296,36 +299,46 @@ function sessionDetails(s: Scene, key: string, t: any) {
       {batch(s, key, t.agents as any[], a => (
         <Box flexDirection="column" width="100%">
           {line(s, <Text size="footnote" wrap="truncate-end">{helperLabel(a)}</Text>, right(a))}
-          {muted(s, join(a.models.map(modelLabel).join('、'), `${count(a.requests)} 個請求`))}
+          {muted(s, join(a.models.map(modelLabel).join('、'), `${count(a.requests)} 個請求`, s.v.by === 'tokens' && shortCache(a)))}
         </Box>
       ))}
     </Box>
   )
 }
 
-/** 這台電腦所有 session 的累計，看得出這段時間的錢花在哪裡。 */
+/** 這台電腦所有 session 的累計，看得出這段時間的錢或 Token 花在哪裡。 */
 function history(s: Scene) {
   const { Box, Button, Text } = s.ui
-  const all = s.part('history')
+  const data = s.part('history')
+  const { by } = s.v
+  const measure = HISTORY_MEASURES[by]
+  const { of, text } = measure
+  const isTokens = by === 'tokens'
   const pick = (
-    <Box flexDirection="row" gap="xs">
-      {HISTORY_RANGES.map(([days, label]: any) => <Button key={`days-${days}`} label={label} variant={s.v.days === days ? 'primary' : 'secondary'} onPress={() => s.show(() => ({ days }))} />)}
+    <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" width="100%">
+      <Box flexDirection="row" gap="xs">
+        {HISTORY_RANGES.map(([days, label]: any) => <Button key={`days-${days}`} label={label} variant={s.v.days === days ? 'primary' : 'secondary'} onPress={() => s.show(() => ({ days }))} />)}
+      </Box>
+      <Box flexDirection="row" gap="xs">
+        {Object.entries(HISTORY_MEASURES).map(([key, { label }]: any) => <Button key={`by-${key}`} label={label} variant={by === key ? 'primary' : 'secondary'} onPress={() => s.show(() => ({ by: key }))} />)}
+      </Box>
     </Box>
   )
   const title = '這台電腦所有的 session'
-  if (!all) return section(s, title, pick, muted(s, '讀取中…第一次要讀完所有紀錄，需要幾秒。'))
-  const notes = historyNotes(all)
+  if (!data) return section(s, title, pick, muted(s, '讀取中…第一次要讀完所有紀錄，需要幾秒。'))
+  const all = historyBy(data, by)
+  const notes = historyNotes(all, by)
   const warning = notes.failed && <Text color="warning" size="footnote">{notes.failed}</Text>
   if (all.sessions === 0) return section(s, title, pick, warning, muted(s, '這段時間沒有用量。'))
-  const share = (n: number) => percent(all.total.usd > 0 ? n / all.total.usd : null)
-  const priced = (x: any) => (x.usd > 0 ? `${cost(x)} · ${share(x.usd)}` : cost(x))
+  const share = (n: number) => percent(of(all.total) > 0 ? n / of(all.total) : null)
+  const priced = (x: any) => (of(x) > 0 ? `${text(x)} · ${share(of(x))}` : text(x))
   const row = (name: string, note: string | false, right: string, ratio: number, color?: string) => (
     <Box flexDirection="column" gap="xs" width="100%">
       {line(s, <Text wrap="truncate-end">{name}<Text dimColor size="footnote">{note ? `  ${note}` : ''}</Text></Text>, right)}
       {bar(s, ratio, color)}
     </Box>
   )
-  const mostOf = (list: any[]) => Math.max(...list.map(x => x.usd), 1e-9)
+  const mostOf = (list: any[]) => Math.max(...list.map(of), 1e-9)
   const periods = all.periods.slice(-PERIODS_SHOWN).reverse()
   const kinds = HISTORY_KINDS.filter(([kind]: any) => all.kinds[kind] > 0)
   return [
@@ -334,15 +347,17 @@ function history(s: Scene) {
       title,
       pick,
       warning,
-      <Text size="heading" weight="semibold" tabular>{cost(all.total)}</Text>,
+      <Text size="heading" weight="semibold" tabular>{isTokens ? `${text(all.total)} token` : text(all.total)}</Text>,
       muted(s, join(`${count(all.sessions)} 個 session`, `${count(all.total.requests)} 個請求`, `↑${tokens(all.total.up)} ↓${tokens(all.total.down)}`)),
+      // 自己一行，窄面板才不會斷在分隔點。
+      isTokens && muted(s, cacheNote(all.total)),
       all.days === 0 && notes.from && muted(s, notes.from),
     ),
-    section(s, all.unit === 'day' ? '每天的費用' : '每週的費用', periods.map((p: any) => row(periodLabel(p.start, all.unit), false, p.requests > 0 ? cost(p) : '—', p.usd / mostOf(periods)))),
-    section(s, '花在哪些專案', ...batch(s, 'projects', all.projects as any[], p => row(projectLabel(p.name), `${count(p.sessions)} 個 session`, priced(p), p.usd / mostOf(all.projects)))),
+    section(s, `${all.unit === 'day' ? '每天' : '每週'}${measure.amount}`, periods.map((p: any) => row(periodLabel(p.start, all.unit), false, p.requests > 0 ? text(p) : '—', of(p) / mostOf(periods)))),
+    section(s, '花在哪些專案', ...batch(s, 'projects', all.projects as any[], p => row(projectLabel(p.name), `${count(p.sessions)} 個 session`, priced(p), of(p) / mostOf(all.projects)))),
     section(
       s,
-      '最貴的 session',
+      `${measure.top}的 session`,
       notes.most && <Text size="footnote">{notes.most}</Text>,
       all.top.map((t: any) => {
         const key = `top:${t.id}`
@@ -351,16 +366,16 @@ function history(s: Scene) {
         return (
           <Box flexDirection="column" width="100%">
             {line(s, <Button plain key={key} label={`${name}明細`} onPress={toggle}><Text wrap="truncate-end">{`${mark} ${name}`}</Text></Button>, priced(t))}
-            {muted(s, join(projectLabel(t.project), time(t.lastAt), `${count(t.requests)} 個請求`))}
+            {muted(s, join(projectLabel(t.project), time(t.lastAt), `${count(t.requests)} 個請求`, isTokens && shortCache(t)))}
             {isOpen && sessionDetails(s, key, t)}
           </Box>
         )
       }),
     ),
-    kinds.length > 0 && section(s, '花在哪種內容', muted(s, '這幾項會互相重疊，相加不等於總費用。'), kinds.map(([kind, label]: any) => row(label, false, `${usd(all.kinds[kind])} · ${share(all.kinds[kind])}`, all.kinds[kind] / Math.max(...(Object.values(all.kinds) as number[])), COLORS.opening))),
+    kinds.length > 0 && section(s, '花在哪種內容', muted(s, `這幾項會互相重疊，相加不等於${measure.all}。`), kinds.map(([kind, label]: any) => row(label, false, `${measure.format(all.kinds[kind])} · ${share(all.kinds[kind])}`, all.kinds[kind] / Math.max(...(Object.values(all.kinds) as number[])), COLORS.opening))),
     ...[false, true].map(isOther => {
       const models = all.models.filter((m: any) => m.isOther === isOther) as any[]
-      return models.length > 0 && section(s, `模型與 effort：${roleLabel(isOther)}`, ...batch(s, `history-models-${isOther}`, models, m => row(modelLabel(m), `${count(m.sessions)} 個 session`, priced(m), m.usd / mostOf(all.models))))
+      return models.length > 0 && section(s, `模型與 effort：${roleLabel(isOther)}`, ...batch(s, `history-models-${isOther}`, models, m => row(modelLabel(m), `${count(m.sessions)} 個 session`, priced(m), of(m) / mostOf(all.models))))
     }),
   ]
 }

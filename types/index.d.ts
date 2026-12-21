@@ -22,6 +22,8 @@ export type PaneView = {
   tab: PaneTab
   /** 累計的天數，0 是全部。 */
   days: number
+  /** 累計顯示費用或 Token 量。 */
+  by: 'usd' | 'tokens'
   /** 包含 `/clear` 之前的段落。 */
   isChain: boolean
   /** 事件的篩選條件，空字串代表全部。 */

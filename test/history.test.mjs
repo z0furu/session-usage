@@ -165,6 +165,28 @@ test('指出最貴的一成 session 占多少；session 太少時不提供', asy
   assert.equal((await read(history)).most, null)
 })
 
+test('Token 量另外排名：費用低但 Token 多的 session 也會列出，並記下快取讀取量', async t => {
+  const config = await tempConfig(t)
+  const usage = (read, output) => ({ input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: 0, output_tokens: output })
+  for (let n = 1; n <= 11; n++) await writeSession(config, 'p', sid(n), [ask(`a${n}`, 19, { usage: usage(0, 1000 + n) })])
+  await writeSession(config, 'p', sid(12), [ask('b', 19, { usage: usage(9000, 1) })])
+  const all = await read(historyOf(config))
+  // 前 10 名：費用是 11 到 2，Token 是 12 和 11 到 3，合起來 11 個。
+  assert.deepEqual(all.top.map(s => s.id), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 12].map(sid))
+  assert.deepEqual([all.top.at(-1).cacheRead, all.total.cacheRead], [9000, 9000])
+  assert.deepEqual([all.most.count, all.most.tokens], [2, 9001 + 1011])
+})
+
+test('開場內容、子代理和重建快取也有 Token 量，不受有沒有價格影響', async t => {
+  const config = await tempConfig(t)
+  const usage = (read, write) => ({ input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens: 7 })
+  const model = 'claude-new'
+  await writeSession(config, 'p', sid(1), [ask('a', 19, { model, usage: usage(0, 1000) }), ask('b', 20, { model, usage: usage(0, 1500) })])
+  await writeAgent(config, 'p', sid(1), 'x', [ask('c', 19, { model, usage: usage(0, 200) })])
+  const all = await read(historyOf(config))
+  assert.deepEqual(all.kindTokens, { opening: 2200, others: 207, rebuilt: 1000 })
+})
+
 test('新增的內容會更新，被刪除的紀錄不再計入，讀取失敗時保留上次的數字並回報', async t => {
   const config = await tempConfig(t)
   const path = await writeSession(config, 'p', sid(1), [ask('a', 19)])
