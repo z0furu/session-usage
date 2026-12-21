@@ -67,26 +67,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
     expect(await ui.find({ type: 'Text', text: /還有 657\.4k/ })).toBeTruthy()
     expect((await ui.find({ key: 'open' }))?.text).toContain('詳情')
-    expect(await ui.find({ key: 'bar' })).toBeTruthy()
+    // 2.1.332 的按鈕只能放文字，放了 Box 就整段不畫，所以長條不能是按鈕。
+    expect((await ui.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['line', 'open'])
     await ui.unmount()
   })
 
-  test(`${surface}：按下文字、長條或按鈕都在 Claude Code 裡開啟面板，不會打開瀏覽器`, async ($, on) => {
+  test(`${surface}：按下文字或按鈕都在 Claude Code 裡開啟面板，不會打開瀏覽器`, async ($, on) => {
     const seen = world(on)
     await start($)
     const ui = await $.ui.mount({ ...BAND, surface })
-    for (const key of ['line', 'bar', 'open']) await ui.press({ key })
-    expect(seen.opened).toEqual(['session-usage', 'session-usage', 'session-usage'])
+    for (const key of ['line', 'open']) await ui.press({ key })
+    expect(seen.opened).toEqual(['session-usage', 'session-usage'])
     expect(seen.runs.filter(a => !a.includes('--version') && !a.includes('--no-open'))).toEqual([])
     expect(seen.toasts).toEqual([])
     await ui.unmount()
   })
 }
 
-test('長條依序是陶土橘、梅紫、灰、淡紅；桌面版多包一層才不會被按鈕撐高，終端機版用欄數才不會消失', async ($, on) => {
+test('長條依序是陶土橘、梅紫、灰、淡紅；寬度填滿整行', async ($, on) => {
   world(on)
   await start($)
-  for (const [surface, rest, outer] of [['desktop', ['#8f8a7e40', '#d8526966'], ['100%', '100%']], ['terminal', ['userMessageBackground', '#a8616c'], [80]]] as const) {
+  for (const [surface, rest, outer] of [['desktop', ['#8f8a7e40', '#d8526966'], ['100%', '100%']], ['terminal', ['userMessageBackground', '#a8616c'], ['100%']]] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     // 上方 UI 的最後幾個 Box 就是長條：先是外層，再來是四段。
     const boxes = (await ui.findAll({ type: 'Box' })).map(b => b.props as any).slice(-4 - outer.length)
