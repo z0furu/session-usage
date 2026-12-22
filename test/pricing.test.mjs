@@ -20,6 +20,12 @@ test('Sonnet 5.5 的快取讀取是 0.10', () => {
   near(costOf(request('claude-sonnet-5-5', { cacheRead: M })), { input: 0, cacheRead: 0.1, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, webSearch: 0 })
 })
 
+test('Opus 5.6 和 Sonnet 5.6 的價格', () => {
+  near(costOf(request('claude-opus-5-6', ALL)), { input: 4, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8, output: 20, webSearch: 0 })
+  near(costOf(request('claude-opus-5-6', ALL, { isFast: true })), { input: 8, cacheRead: 0.4, cacheWrite5m: 10, cacheWrite1h: 16, output: 40, webSearch: 0 })
+  near(costOf(request('claude-sonnet-5-6', ALL)), { input: 2, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4, output: 10, webSearch: 0 })
+})
+
 test('Haiku 5.5 的提示超過 100,000 才用高價，快取也算在提示內', () => {
   assert.ok(Math.abs(costOf(request('claude-haiku-5-5', { input: 40_000, cacheRead: 60_000, output: M })).output - 0.5) < 1e-9)
   const long = costOf(request('claude-haiku-5-5', { input: 40_000, cacheRead: 60_000, cacheWrite5m: 1, output: M }))
