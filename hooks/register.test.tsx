@@ -84,6 +84,35 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+test('桌面版：工作中跑步、閒置打瞌睡，用量改變時不換圖', async ($, on) => {
+  let tokens = 309_600
+  world(on, { usage: () => ({ value: { ...USAGE, context: { ...USAGE.context, breakdown: { ...USAGE.context.breakdown, totalTokens: tokens } } } }) })
+  await start($)
+  const draw = async (isWorking: boolean) => {
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking }, surface: 'desktop' })
+    const svg = (await ui.find({ type: 'Svg' }))?.props as any
+    await ui.unmount()
+    return svg
+  }
+  const [running, sleeping] = [await draw(true), await draw(false)]
+  expect(running.alt).toContain('工作中')
+  expect(sleeping.alt).toContain('打瞌睡')
+  expect(running.source === sleeping.source).toBe(false)
+  // 圖的內容一變，動畫就會從頭播放。
+  tokens = 400_000
+  await measure($)
+  expect((await draw(true)).source).toBe(running.source)
+})
+
+test('終端機沒有向量圖，不畫小動物', async ($, on) => {
+  world(on)
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface: 'terminal' })
+  expect(await ui.find({ type: 'Svg' })).toBeFalsy()
+  expect((await ui.find({ key: 'line' }))?.text).toContain('31%')
+  await ui.unmount()
+})
+
 test('長條依序是陶土橘、梅紫、灰、淡紅；寬度填滿整行', async ($, on) => {
   world(on)
   await start($)
