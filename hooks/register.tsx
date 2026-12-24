@@ -2,11 +2,15 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { bandOf, isNear, roomOf, segmentsOf, usedOf } from './band'
+import { HEIGHT, RUNNING, SLEEPING } from './critter'
 import { once } from './once'
 import { drawPane, meter } from './pane'
 import { PANE, watch } from './usage'
 
 const band = atom({ plugin: 'session-usage', key: 'band' } as const, null)
+
+/** 桌面版一列的高度（px）。 */
+const ROW_PX = 20
 
 const COMPACT_SETTLE_MS = 1_000
 
@@ -76,6 +80,21 @@ export const register: Register = on => {
       return next(e)
     }
     const { Box, Button, Text } = $.ui.resolve(e)
+    let critter = null
+    if (e.surface === 'desktop') {
+      const { Svg } = $.ui.resolve(e)
+      // `width={0}` 加上 `flexGrow`：只用剩下的空間，不會擠到兩邊的文字。圖的寬度會自動縮到外框的寬度。
+      critter = (
+        <Box width={0} minWidth={0} flexGrow={1} minHeight={HEIGHT / ROW_PX} overflow="hidden">
+          <Svg
+            source={e.props.isWorking ? RUNNING : SLEEPING}
+            alt={e.props.isWorking ? 'Claude 工作中，小動物頂著信封跑步' : 'Claude 閒置，小動物在打瞌睡'}
+            width={4096}
+            height={HEIGHT}
+          />
+        </Box>
+      )
+    }
     const open = () => openPane($)
     const { percent, size } = usedOf(now)
     return (
@@ -85,6 +104,7 @@ export const register: Register = on => {
             <Text weight="medium">Context {percent}</Text>
             <Text dimColor>{`  ${size}`}</Text>
           </Button>
+          {critter}
           <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={1}>
             <Text dimColor={!isNear(now)} color={isNear(now) ? 'error' : undefined} size="footnote" wrap="truncate-end">
               {`${isNear(now) ? '⚠ ' : ''}${roomOf(now)}`}
