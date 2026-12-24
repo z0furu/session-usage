@@ -116,6 +116,28 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
   })
 }
 
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：總覽最前面顯示可以省的費用`, async ($, on) => {
+    const avoidable = { large: { limit: 200_000, count: 150, usd: 0.5 }, rebuilt: { count: 2, usd: 1.25 } }
+    const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, avoidable }) : undefined) })
+    const ui = await open($, seen.clock, surface)
+    const said = await words(ui)
+    for (const part of ['花了 $3.50，其中最多 $1.75 可以省', '隔太久或換模型，整段重讀 2 次', '$1.25', '對話太長，一直重讀', '有 150 步', '/compact']) expect(said).toContain(part)
+    expect(said.indexOf('可以省') < said.indexOf('累計 ↑ 送出')).toBe(true)
+    await ui.unmount()
+  })
+}
+
+test('沒有明顯可以省的費用時，只顯示一句說明', async ($, on) => {
+  const avoidable = { large: { limit: 200_000, count: 0, usd: 0 }, rebuilt: { count: 0, usd: 0 } }
+  const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, avoidable }) : undefined) })
+  const ui = await open($, seen.clock)
+  const said = await words(ui)
+  expect(said).toContain('沒有明顯可以省的費用')
+  expect(said).not.toContain('其中最多')
+  await ui.unmount()
+})
+
 for (const [name, turns] of [
   ['只有一次對話', ACTIVITY.turns.slice(0, 1)],
   ['全部沒有公布價格', ACTIVITY.turns.map(t => ({ ...t, usd: 0, unpriced: { x: 1 }, rebuilt: null }))],

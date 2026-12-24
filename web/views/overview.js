@@ -1,6 +1,6 @@
 import { h } from '../dom.js'
 import { cost, count, duration, percent, tokens, usd } from '../format.js'
-import { summaryOf } from '../summary.js'
+import { AVOIDABLE_NONE, avoidableOf, avoidableTitle, summaryOf } from '../summary.js'
 
 const tile = (label, value, ...notes) => h('div', { class: 'tile' }, h('span', { class: 'label' }, label), h('strong', null, value), notes.filter(Boolean).map(n => h('span', { class: 'note' }, n)))
 
@@ -31,10 +31,22 @@ function contextBar(band) {
   )
 }
 
+function avoidable(found, total) {
+  if (found.items.length === 0) return h('p', { class: 'avoidable muted' }, AVOIDABLE_NONE)
+  return h(
+    'div',
+    { class: 'card avoidable' },
+    h('h2', null, avoidableTitle(found, total)),
+    found.items.map(i => h('div', { class: 'saving' }, h('div', { class: 'row' }, h('span', null, i.title), h('b', { class: 'end number' }, usd(i.usd))), h('p', { class: 'muted' }, i.why), h('p', null, i.next))),
+  )
+}
+
 export function render(root, state) {
   const { report, band } = state.data
   const { total, official, agentCount, cacheRatio, since, compactions, freed, turns, tools, away } = summaryOf(report, state.activity, state.isChain)
+  const found = avoidableOf(state.activity, total)
   root.replaceChildren(
+    ...(found ? [avoidable(found, total)] : []),
     h(
       'div',
       { class: 'tiles' },

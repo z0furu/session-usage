@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { helperLabel, historyBy, historyNotes, modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
+import { avoidableOf, avoidableTitle, helperLabel, historyBy, historyNotes, modelLabel, modelSource, noticesOf, rowsOf, summaryOf, turnOf } from '../web/summary.js'
 
 const totals = (over = {}) => ({ requests: 3, up: 1000, down: 50, usd: 1, unpriced: {}, tokens: { cacheRead: 900 }, ...over })
 const agent = (id, over = {}) => ({ id, kind: id === 'm' ? 'main' : 'subagent', parentId: id === 'm' ? null : 'm', status: 'running', isStale: false, totals: totals(), sinceCompact: null, ...over })
@@ -74,4 +74,17 @@ test('累計可以依費用或 Token 量排名，兩種各取前 10 名', () => 
   assert.deepEqual([ids(byTokens.top), ids(byTokens.projects), ids(byTokens.models), byTokens.kinds], [[10, 9, 8, 7, 6, 5, 4, 3, 2, 1], ['b', 'a'], ['n', 'm'], { opening: 9 }])
   assert.match(historyNotes(data, 'usd').most, /^最貴的 2 個（共 11 個）占 32%/)
   assert.match(historyNotes(data, 'tokens').most, /^Token 最多的 2 個（共 11 個）占 35%/)
+})
+
+test('可以省的費用依金額排序，太小的不列出，無法判斷時是空值', () => {
+  const of = (large, rebuilt, total = 20) => avoidableOf({ avoidable: { large: { limit: 200_000, count: 150, usd: large }, rebuilt: { count: 2, usd: rebuilt } } }, { usd: total })
+  const both = of(4, 6)
+  assert.deepEqual([both.items.map(i => i.id), both.usd], [['rebuilt', 'large'], 10])
+  assert.equal(avoidableTitle(both, totals({ usd: 20 })), '花了 $20.00，其中最多 $10.00 可以省')
+  // 這一區要讓不懂技術的人也看得懂。
+  for (const { title, why, next } of both.items) assert.doesNotMatch(title + why + next, /token|context|快取|請求/i)
+  // 不到總費用的 5%，或不到 $0.1，都不列出，也不計入合計。
+  assert.deepEqual([of(4, 0.9).items.map(i => i.id), of(4, 0.9).usd], [['large'], 4])
+  assert.deepEqual(of(0.09, 0, 0.1).items, [])
+  assert.deepEqual([of(4, 6, 0), avoidableOf(null, { usd: 1 }), avoidableOf({}, { usd: 1 }), avoidableOf({ avoidable: {} }, null)], [null, null, null, null])
 })

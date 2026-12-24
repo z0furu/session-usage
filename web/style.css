@@ -65,6 +65,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .label, .note { color: var(--muted); font-size: 12px; }
 .label { font-size: 13px; }
 .tile strong { font-size: 26px; line-height: 1.35; font-weight: 600; }
+.avoidable { margin-bottom: 20px; }
+.saving + .saving { margin-top: 12px; }
 .context { margin-top: 20px; padding: 16px 20px; }
 .row { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
 .end { margin-left: auto; }

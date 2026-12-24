@@ -1,10 +1,12 @@
-import { costOf, prefixUsdOf, promptOf } from './pricing.mjs'
+import { costOf, prefixUsdOf, promptOf, readUsdOf } from './pricing.mjs'
 
 const DETAIL_LENGTH = 200
 const IDLE_MS = 15 * 60_000
 const IMAGE_TOKENS = 3000
 /** 正常的請求也會有不到 1% 沒接上快取；真正重建時至少兩成，取中間偏低的值。 */
 const REBUILT_RATIO = 0.05
+/** Context 超過這個大小後，繼續帶著舊內容的費用算成可以省的。 */
+const LARGE_CONTEXT = 200_000
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/g
 const DETAIL_KEYS = ['description', 'command', 'file_path', 'path', 'pattern', 'query', 'url', 'skill', 'prompt', 'text']
 
@@ -246,6 +248,33 @@ export class Activity {
       }
     }
     return rebuilds
+  }
+
+  /**
+   * 可能可以省的費用，兩項不重疊，可以相加。只計算有公布價格的請求。
+   * `rebuilt`：重建快取比直接讀取快取多花的部分。
+   * `large`：Context 超過 `limit` 之後，每個請求重讀超出部分的費用。只算之前送過的內容，新加入的不算。
+   */
+  avoidable() {
+    const rebuilds = this.rebuilds()
+    const rebuilt = { count: 0, usd: 0 }
+    const large = { limit: LARGE_CONTEXT, count: 0, usd: 0 }
+    for (const { requests } of this.agents) {
+      for (const r of requests.values()) {
+        if (r.isAdvisor) continue
+        const again = rebuilds.get(r)
+        const over = r.tokens.cacheRead + (again?.tokens ?? 0) - LARGE_CONTEXT
+        if (again && again.usd !== null) {
+          rebuilt.count++
+          rebuilt.usd += again.usd - readUsdOf(r, again.tokens)
+        }
+        const usd = over > 0 ? readUsdOf(r, over) : null
+        if (usd === null) continue
+        large.count++
+        large.usd += usd
+      }
+    }
+    return { rebuilt, large }
   }
 
   /** 每次對話的用量，從輸入到下一次輸入之前，包含子代理。`rebuilt.gapMs` 是重建最多的那個請求距離上一個請求的時間。 */
