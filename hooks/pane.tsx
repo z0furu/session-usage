@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { PaneTab, PaneView } from '../types'
 import { cost, count, duration, modelName, percent, rebuild, time, tokens, usd } from '../web/format.js'
-import { cacheNote, cacheShare, COST_KINDS, EVENT_KINDS, HISTORY_KINDS, HISTORY_MEASURES, HISTORY_RANGES, helperLabel, historyBy, historyNotes, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, periodLabel, projectLabel, roleLabel, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
+import { AVOIDABLE_NONE, avoidableOf, avoidableTitle, cacheNote, cacheShare, COST_KINDS, EVENT_KINDS, HISTORY_KINDS, HISTORY_MEASURES, HISTORY_RANGES, helperLabel, historyBy, historyNotes, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, periodLabel, projectLabel, roleLabel, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
 import { segmentsOf } from './band'
 import type { Segment } from './band'
 import { barsSvg, COLORS, sparkOf } from './chart'
@@ -132,6 +132,28 @@ function stats(s: Scene) {
         </Box>
       ))}
     </Box>
+  )
+}
+
+/** 結論放在最前面：這個 session 有多少錢可能可以省，以及下次怎麼做。 */
+function avoidable(s: Scene) {
+  const { Box, Text } = s.ui
+  const { total } = scopeOf(s.report, s.v.isChain) as any
+  const found = avoidableOf(s.activity, total)
+  if (!found) return false
+  if (found.items.length === 0) return muted(s, AVOIDABLE_NONE)
+  return section(
+    s,
+    avoidableTitle(found, total),
+    <Box flexDirection="column" gap="md" width="100%">
+      {found.items.map(i => (
+        <Box flexDirection="column" width="100%">
+          {line(s, i.title, usd(i.usd))}
+          {muted(s, i.why)}
+          <Text size="footnote">{i.next}</Text>
+        </Box>
+      ))}
+    </Box>,
   )
 }
 
@@ -519,7 +541,7 @@ function events(s: Scene) {
   )
 }
 
-const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [stats(s), context(s), openings(s), turnCosts(s), models(s), costs(s)], history, agents, tools: toolUse, turns, events }
+const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [avoidable(s), stats(s), context(s), openings(s), turnCosts(s), models(s), costs(s)], history, agents, tools: toolUse, turns, events }
 
 /** 最小化成小工具時只顯示重點，按鈕在那裡不一定按得到。 */
 function glance({ ui: { Box, Text }, report, band, v }: Scene) {

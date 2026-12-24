@@ -177,7 +177,7 @@ test('活動、事件和檔案都能查詢，參數不合理時採用預設值',
   const content = [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: '/a' } }]
   await writeSession(configDir, 'p', S, [user({ text: '問題' }), assistant({ id: 'a', content, ts: '2026-12-19T00:00:01.000Z' })])
   const activity = (await get(`/api/session/${S}/activity?chain=1`)).json()
-  assert.deepEqual(Object.keys(activity).sort(), ['away', 'counts', 'handoffs', 'models', 'opening', 'shells', 'timeline', 'turns', 'usage'])
+  assert.deepEqual(Object.keys(activity).sort(), ['avoidable', 'away', 'counts', 'handoffs', 'models', 'opening', 'shells', 'timeline', 'turns', 'usage'])
   assert.deepEqual([activity.turns.length, activity.timeline.bins.length, activity.counts[S].tools], [1, 120, 1])
   for (const query of ['', '?limit=-5&before=x&agent=', '?limit=abc', '?limit=99999']) {
     assert.equal((await get(`/api/session/${S}/events${query}`)).json().items.length, 2, query)

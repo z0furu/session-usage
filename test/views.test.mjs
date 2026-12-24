@@ -35,6 +35,16 @@ test('從未讀到紀錄時，總覽、費用和代理都顯示「—」，不�
   assert.doesNotMatch(root.textContent, /上次的數字/)
 })
 
+test('總覽最前面顯示可以省的費用，沒有明顯可省的也會說明', () => {
+  const state = stateOf([agent('m', emptyTotals())])
+  state.data.report.total.usd = 20
+  assert.doesNotMatch(textOf(overview, state), /可以省/)
+  state.activity.avoidable = { large: { limit: 200_000, count: 150, usd: 4 }, rebuilt: { count: 2, usd: 6 } }
+  assert.match(textOf(overview, state), /^花了 \$20\.00，其中最多 \$10\.00 可以省隔太久或換模型，整段重讀 2 次\$6\.00/)
+  state.activity.avoidable = { large: { limit: 200_000, count: 0, usd: 0 }, rebuilt: { count: 0, usd: 0 } }
+  assert.match(textOf(overview, state), /^沒有明顯可以省的費用/)
+})
+
 test('網頁標題區顯示版本號，舊資料沒有版本時不顯示', () => {
   const state = stateOf([agent('m', emptyTotals())])
   assert.doesNotMatch(textOf(header, state), /v\d|undefined/)

@@ -78,6 +78,23 @@ test('每次對話的費用相加等於總費用，並標出重建快取', () =>
   assert.deepEqual([turns[4].usd, turns[4].unpriced, turns[4].rebuilt], [0, { 'claude-none-9': 1 }, { tokens: 100_000, usd: null, gapMs: 99 * 60_000 }])
 })
 
+test('可以省的費用：重建快取只算比讀取多花的部分，Context 過大只算重讀的舊內容', () => {
+  const size = (read, write) => ({ input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: write, cache_creation: { ephemeral_1h_input_tokens: write }, output_tokens: 0 })
+  const found = rows => {
+    const { rebuilt, large } = of(rows).avoidable()
+    return [rebuilt.count, +rebuilt.usd.toFixed(6), large.count, +large.usd.toFixed(6)]
+  }
+  // 第一次寫入 300,000 是新內容，不算；下一個請求重讀超出 200,000 的 100,000。
+  const first = [ask(0, 'a', [], { usage: size(0, 300_000) }), ask(1, 'b', [], { usage: size(300_000, 10_000) })]
+  assert.deepEqual(found(first), [0, 0, 1, 0.02])
+  // 隔天重建 310,000：每百萬 token 寫入 $8、讀取 $0.2，差額算重建，超出部分的讀取費用算 Context 過大。
+  assert.deepEqual(found([...first, ask(1441, 'c', [], { usage: size(0, 310_000) })]), [1, 2.418, 2, 0.042])
+  // 剛好 200,000 不算過大。
+  assert.deepEqual(found([ask(0, 'a', [], { usage: size(0, 200_000) }), ask(1, 'b', [], { usage: size(200_000, 0) })]), [0, 0, 0, 0])
+  const none = { model: 'claude-none-9' }
+  assert.deepEqual(found([ask(0, 'a', [], { ...none, usage: size(0, 300_000) }), ask(99, 'b', [], { ...none, usage: size(0, 300_000) })]), [0, 0, 0, 0])
+})
+
 test('無人介入時間的中位數與最長，插話會結束一段', () => {
   const away = of([
     say(0, 'a'), ask(1, '1'),

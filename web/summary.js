@@ -32,6 +32,42 @@ export function openingNotes(opening, total) {
   }
 }
 
+/** 占總費用不到這個比例，或低於這個金額的不列出，避免為了小錢提醒。 */
+const AVOIDABLE_SHARE = 0.05
+const AVOIDABLE_USD = 0.1
+
+/**
+ * 給不懂 token 和快取的人看的說明，所以不用技術名詞。
+ * 可以省的費用，金額高的在前：`{ usd, items: { id, title, usd, why, next }[] }`。
+ * `items` 是空的代表沒有明顯可以省的；無法判斷（還沒載入或都沒有價格）時是 `null`。
+ */
+export function avoidableOf(activity, total) {
+  const found = activity?.avoidable
+  if (!found || !(total?.usd > 0)) return null
+  const { rebuilt, large } = found
+  const items = [
+    {
+      id: 'large',
+      title: '對話太長，一直重讀',
+      usd: large.usd,
+      why: `Claude 每做一步，都要把前面的對話從頭讀一遍，對話越長，每一步越貴。這次有 ${count(large.count)} 步是在對話很長時做的。`,
+      next: '下次：換一件事做，就開新的 session；同一件事還沒做完，先輸入 /compact 把對話變短。',
+    },
+    {
+      id: 'rebuilt',
+      title: `隔太久或換模型，整段重讀 ${count(rebuilt.count)} 次`,
+      usd: rebuilt.usd,
+      why: 'Claude 會暫時記住讀過的對話，這時重讀很便宜。隔太久才回來，或中途換模型，就要用貴很多的價格整段重讀。',
+      next: '下次：同一件事盡量一次做完；隔很久才回來，就開新的 session。',
+    },
+  ]
+    .filter(i => i.usd >= AVOIDABLE_USD && i.usd / total.usd >= AVOIDABLE_SHARE)
+    .sort((a, b) => b.usd - a.usd)
+  return { usd: items.reduce((n, i) => n + i.usd, 0), items }
+}
+export const AVOIDABLE_NONE = '沒有明顯可以省的費用'
+export const avoidableTitle = (found, total) => `花了 ${cost(total)}，其中最多 ${usd(found.usd)} 可以省`
+
 /** 例如「Opus 5.5 high（快速）」。 */
 export const modelLabel = m => `${modelName(m.model)}${m.effort ? ` ${m.effort}` : ''}${m.isFast ? '（快速）' : ''}${m.isAdvisor ? '（顧問）' : ''}`
 
