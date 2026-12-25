@@ -88,7 +88,7 @@ export const register: Register = on => {
         <Box width={0} minWidth={0} flexGrow={1} minHeight={HEIGHT / ROW_PX} overflow="hidden">
           <Svg
             source={e.props.isWorking ? RUNNING : SLEEPING}
-            alt={e.props.isWorking ? 'Claude 工作中，小動物頂著信封跑步' : 'Claude 閒置，小動物在打瞌睡'}
+            alt={e.props.isWorking ? 'Claude 工作中，小動物拿著網子追蟲' : 'Claude 閒置，小動物在打瞌睡'}
             width={4096}
             height={HEIGHT}
           />
