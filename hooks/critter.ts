@@ -6,8 +6,9 @@ export const HEIGHT = 28
 
 const BODY = '#c96f52'
 const EYE = '#2b2320'
-const POLE = '#a07a4a'
-const NET = '#8fa6b8'
+const POLE = '#8a5a2b'
+const NET = '#aed4ff'
+const RIM = '#5f8299'
 const BUG = '#6cc04a'
 const BUG_DARK = '#3f8a3a'
 const BUG_FACE = '#a5e07a'
@@ -25,16 +26,13 @@ const svg = (style: string, body: string) =>
 const TORSO = rect(8, 11, 21, 12, BODY) + rect(3, 16, 5, 4, BODY) + rect(29, 12, 3, 3, BODY)
 const LEGS = [9, 14, 20, 25].map((x, n) => rect(x, 22, 3, 6, BODY, n % 2 ? 'b' : 'a')).join('')
 
-/** 捕蟲網：桿子從背上往前伸到網框，圓形網子的中心在 (x, y)。 */
-const net = (id: string, x: number, y: number) => {
-  const reach = 5 / Math.hypot(14 - x, 12 - y)
-  const [rimX, rimY] = [x + (14 - x) * reach, y + (12 - y) * reach].map(n => n.toFixed(1))
-  return (
-    `<g class="${id}" shape-rendering="auto"><path d="M14 12L${rimX} ${rimY}" stroke="${POLE}" stroke-width="2"/>` +
-    `<circle cx="${x}" cy="${y}" r="4.8" fill="${NET}" fill-opacity=".3" stroke="${NET}" stroke-width="1.2"/>` +
-    `<path d="M${x - 1.6} ${y - 4.2}v8.4M${x + 1.6} ${y - 4.2}v8.4M${x - 4.2} ${y - 1.6}h8.4M${x - 4.2} ${y + 1.6}h8.4" stroke="${NET}" stroke-width=".6"/></g>`
-  )
-}
+/** 捕蟲網：斜的橢圓網口朝前，網袋往後上方飄，木桿握在背上的 (14, 12)。揮下時整支繞著握的地方轉。 */
+const net = (id: string, angle: number) =>
+  `<g class="${id}" shape-rendering="auto"><g transform="rotate(${angle} 14 12)" fill="none">` +
+  `<path d="M3.5 8.8L14.5 12.4" stroke="${POLE}" stroke-width="1.7"/><path d="M11 11.3l1 .3" stroke="${BUG_TIP}" stroke-width="1.7"/>` +
+  `<path d="M-3.6 3.2C1 1 5 3 9 1.6Q12 .8 16 1.8Q12.5 4 10.5 6.5Q8 9.6 3.7 8.7Z" fill="${NET}"/>` +
+  `<path d="M3.5 2.3Q6.5 5 6.2 9M7 2.2Q9.3 4.5 9 8M10.3 1.5Q11.5 3 11.3 5.5M2.5 4.2Q8 5 13.5 1.8M4.5 6.8Q9 6.8 12 3.8" stroke="${RIM}" stroke-width=".5"/>` +
+  `<ellipse cy="6" rx="4.6" ry="2.9" transform="rotate(35 0 6)" fill="${NET}" stroke="${RIM}"/></g></g>`
 
 const bugEye = (x: number) => rect(x, 22, 2, 3, EYE) + rect(x, 22, 1, 1, SHINE)
 
@@ -69,7 +67,7 @@ export const RUNNING = svg(
     '.up{animation:swing .96s step-end infinite}.down{opacity:0;animation:strike .96s step-end infinite}' +
     '@keyframes swing{50%{opacity:0}}@keyframes strike{50%{opacity:1}}' +
     '.eye{animation:blink 3.2s step-end infinite}@keyframes blink{95%{opacity:0}}.wink{animation-delay:-1.3s}',
-  `<g class="go"><g class="turn">${LEGS}<g class="bob">${TORSO}${rect(11, 14, 2, 3, EYE, 'eye')}${rect(22, 14, 2, 3, EYE, 'eye')}${net('up', 5, 6.5)}${net('down', 0, 10.5)}</g></g></g>` +
+  `<g class="go"><g class="turn">${LEGS}<g class="bob">${TORSO}${rect(11, 14, 2, 3, EYE, 'eye')}${rect(22, 14, 2, 3, EYE, 'eye')}${net('up', 0)}${net('down', -22)}</g></g></g>` +
     `<g class="flee"><g class="hop"><g class="face">${INSECT}</g></g></g>`,
 )
 
