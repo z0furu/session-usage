@@ -35,14 +35,23 @@ test('從未讀到紀錄時，總覽、費用和代理都顯示「—」，不�
   assert.doesNotMatch(root.textContent, /上次的數字/)
 })
 
-test('總覽最前面顯示可以省的費用，沒有明顯可省的也會說明', () => {
+test('總覽最前面顯示重讀多花的費用，沒有明顯多花的也會說明', () => {
   const state = stateOf([agent('m', emptyTotals())])
   state.data.report.total.usd = 20
-  assert.doesNotMatch(textOf(overview, state), /可以省/)
+  assert.doesNotMatch(textOf(overview, state), /重讀舊對話/)
   state.activity.avoidable = { large: { limit: 200_000, count: 150, usd: 4 }, rebuilt: { count: 2, usd: 6 } }
-  assert.match(textOf(overview, state), /^花了 \$20\.00，其中最多 \$10\.00 可以省隔太久或換模型，整段重讀 2 次\$6\.00/)
+  assert.match(textOf(overview, state), /^花了 \$20\.00，其中 \$10\.00 是重讀舊對話多花的整段重讀 2 次\$6\.00/)
   state.activity.avoidable = { large: { limit: 200_000, count: 0, usd: 0 }, rebuilt: { count: 0, usd: 0 } }
-  assert.match(textOf(overview, state), /^沒有明顯可以省的費用/)
+  assert.match(textOf(overview, state), /^沒有明顯多花在重讀的費用/)
+})
+
+test('官方建議標明來源和範圍，讀不到時整區不顯示', () => {
+  const state = stateOf([agent('m', emptyTotals())])
+  assert.doesNotMatch(textOf(overview, state), /官方建議/)
+  state.advice = { period: '24h', items: [{ share: 74, text: 'Start fresh when you switch tasks · run /clear' }] }
+  assert.match(textOf(overview, state), /Claude Code 官方建議換工作時重新開始對話 · 執行 \/clear74%.*最近 24 小時.*所有 session/)
+  state.advice.period = '7d'
+  assert.match(textOf(overview, state), /最近 7 天/)
 })
 
 test('網頁標題區顯示版本號，舊資料沒有版本時不顯示', () => {

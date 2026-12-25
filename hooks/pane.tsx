@@ -2,12 +2,12 @@ import type { EngineInterface } from 'claude-code'
 
 import type { PaneTab, PaneView } from '../types'
 import { cost, count, duration, modelName, percent, rebuild, time, tokens, usd } from '../web/format.js'
-import { AVOIDABLE_NONE, avoidableOf, avoidableTitle, cacheNote, cacheShare, COST_KINDS, EVENT_KINDS, HISTORY_KINDS, HISTORY_MEASURES, HISTORY_RANGES, helperLabel, historyBy, historyNotes, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, periodLabel, projectLabel, roleLabel, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
+import { ADVICE_TITLE, adviceLabel, adviceNote, AVOIDABLE_NONE, avoidableOf, avoidableTitle, cacheNote, cacheShare, COST_KINDS, EVENT_KINDS, HISTORY_KINDS, HISTORY_MEASURES, HISTORY_RANGES, helperLabel, historyBy, historyNotes, labelOf, modelLabel, modelSource, noticesOf, openingLabel, openingNotes, periodLabel, projectLabel, roleLabel, rowsOf, scopeOf, summaryOf, turnOf } from '../web/summary.js'
 import { segmentsOf } from './band'
 import type { Segment } from './band'
 import { barsSvg, COLORS, sparkOf } from './chart'
 import { openBrowser } from './server'
-import { EVENTS_SHOWN, isWatching, load, loadedFor, pathsOf, show, viewOf, watch } from './usage'
+import { adviceNow, EVENTS_SHOWN, isWatching, load, loadedFor, pathsOf, show, viewOf, watch } from './usage'
 
 // 用量面板：在 Claude Code 裡顯示這個 session 的完整用量。
 
@@ -135,9 +135,9 @@ function stats(s: Scene) {
   )
 }
 
-/** 結論放在最前面：這個 session 有多少錢可能可以省，以及下次怎麼做。 */
+/** 結論放在最前面：這個 session 有多少錢多花在重讀。只列事實。 */
 function avoidable(s: Scene) {
-  const { Box, Text } = s.ui
+  const { Box } = s.ui
   const { total } = scopeOf(s.report, s.v.isChain) as any
   const found = avoidableOf(s.activity, total)
   if (!found) return false
@@ -150,11 +150,16 @@ function avoidable(s: Scene) {
         <Box flexDirection="column" width="100%">
           {line(s, i.title, usd(i.usd))}
           {muted(s, i.why)}
-          <Text size="footnote">{i.next}</Text>
         </Box>
       ))}
     </Box>,
   )
+}
+
+function officialAdvice(s: Scene) {
+  const { Text } = s.ui
+  const advice = adviceNow()
+  return advice && section(s, ADVICE_TITLE, advice.items.map(i => line(s, <Text>{adviceLabel(i.text)}</Text>, `${i.share}%`)), muted(s, adviceNote(advice)))
 }
 
 function context(s: Scene) {
@@ -541,7 +546,7 @@ function events(s: Scene) {
   )
 }
 
-const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [avoidable(s), stats(s), context(s), openings(s), turnCosts(s), models(s), costs(s)], history, agents, tools: toolUse, turns, events }
+const VIEWS: Record<PaneTab, (s: Scene) => any> = { overview: s => [avoidable(s), officialAdvice(s), stats(s), context(s), openings(s), turnCosts(s), models(s), costs(s)], history, agents, tools: toolUse, turns, events }
 
 /** 最小化成小工具時只顯示重點，按鈕在那裡不一定按得到。 */
 function glance({ ui: { Box, Text }, report, band, v }: Scene) {

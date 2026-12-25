@@ -1,6 +1,6 @@
 import { h } from '../dom.js'
 import { cost, count, duration, percent, tokens, usd } from '../format.js'
-import { AVOIDABLE_NONE, avoidableOf, avoidableTitle, summaryOf } from '../summary.js'
+import { ADVICE_TITLE, adviceLabel, adviceNote, AVOIDABLE_NONE, avoidableOf, avoidableTitle, summaryOf } from '../summary.js'
 
 const tile = (label, value, ...notes) => h('div', { class: 'tile' }, h('span', { class: 'label' }, label), h('strong', null, value), notes.filter(Boolean).map(n => h('span', { class: 'note' }, n)))
 
@@ -37,7 +37,17 @@ function avoidable(found, total) {
     'div',
     { class: 'card avoidable' },
     h('h2', null, avoidableTitle(found, total)),
-    found.items.map(i => h('div', { class: 'saving' }, h('div', { class: 'row' }, h('span', null, i.title), h('b', { class: 'end number' }, usd(i.usd))), h('p', { class: 'muted' }, i.why), h('p', null, i.next))),
+    found.items.map(i => h('div', { class: 'saving' }, h('div', { class: 'row' }, h('span', null, i.title), h('b', { class: 'end number' }, usd(i.usd))), h('p', { class: 'muted' }, i.why))),
+  )
+}
+
+function officialAdvice(advice) {
+  return h(
+    'div',
+    { class: 'card avoidable' },
+    h('h2', null, ADVICE_TITLE),
+    advice.items.map(i => h('div', { class: 'row' }, h('span', null, adviceLabel(i.text)), h('b', { class: 'end number' }, `${i.share}%`))),
+    h('p', { class: 'muted' }, adviceNote(advice)),
   )
 }
 
@@ -47,6 +57,7 @@ export function render(root, state) {
   const found = avoidableOf(state.activity, total)
   root.replaceChildren(
     ...(found ? [avoidable(found, total)] : []),
+    ...(state.advice ? [officialAdvice(state.advice)] : []),
     h(
       'div',
       { class: 'tiles' },

@@ -117,24 +117,46 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`${surface}：總覽最前面顯示可以省的費用`, async ($, on) => {
+  test(`${surface}：總覽最前面顯示重讀多花的費用，只列事實`, async ($, on) => {
     const avoidable = { large: { limit: 200_000, count: 150, usd: 0.5 }, rebuilt: { count: 2, usd: 1.25 } }
     const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, avoidable }) : undefined) })
     const ui = await open($, seen.clock, surface)
     const said = await words(ui)
-    for (const part of ['花了 $3.50，其中最多 $1.75 可以省', '隔太久或換模型，整段重讀 2 次', '$1.25', '對話太長，一直重讀', '有 150 步', '/compact']) expect(said).toContain(part)
-    expect(said.indexOf('可以省') < said.indexOf('累計 ↑ 送出')).toBe(true)
+    for (const part of ['花了 $3.50，其中 $1.75 是重讀舊對話多花的', '整段重讀 2 次', '$1.25', '對話太長，一直重讀', '有 150 步']) expect(said).toContain(part)
+    expect(said.indexOf('多花的') < said.indexOf('累計 ↑ 送出')).toBe(true)
     await ui.unmount()
   })
 }
 
-test('沒有明顯可以省的費用時，只顯示一句說明', async ($, on) => {
+test('沒有明顯多花的費用時，只顯示一句說明', async ($, on) => {
   const avoidable = { large: { limit: 200_000, count: 0, usd: 0 }, rebuilt: { count: 0, usd: 0 } }
   const seen = world(on, { fetch: url => (url.includes('/activity') ? ok({ ...ACTIVITY, avoidable }) : undefined) })
   const ui = await open($, seen.clock)
   const said = await words(ui)
-  expect(said).toContain('沒有明顯可以省的費用')
-  expect(said).not.toContain('其中最多')
+  expect(said).toContain('沒有明顯多花在重讀的費用')
+  expect(said).not.toContain('是重讀舊對話多花的')
+  await ui.unmount()
+})
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：官方建議標明來源和範圍，10 分鐘內不重讀`, async ($, on) => {
+    const advice = { period: '24h', items: [{ share: 74, text: 'Start fresh when you switch tasks · run /clear' }] }
+    const seen = world(on, { fetch: url => (url.endsWith('/api/advice') ? ok({ advice }) : undefined) })
+    const ui = await open($, seen.clock, surface)
+    const said = await words(ui)
+    for (const part of ['Claude Code 官方建議', '換工作時重新開始對話 · 執行 /clear', '74%', '最近 24 小時', '所有 session']) expect(said).toContain(part)
+    await seen.clock.advance(60_000)
+    expect(seen.urls.filter(u => u.endsWith('/api/advice')).length).toBe(1)
+    await ui.unmount()
+  })
+}
+
+test('讀不到官方建議時不顯示那一區，其他內容不受影響', async ($, on) => {
+  const seen = world(on, { fetch: url => (url.endsWith('/api/advice') ? { value: { status: 500, ok: false, headers: {}, text: '' } } : undefined) })
+  const ui = await open($, seen.clock)
+  const said = await words(ui)
+  expect(said).not.toContain('官方建議')
+  expect(said).toContain('累計 ↑ 送出')
   await ui.unmount()
 })
 

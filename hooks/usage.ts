@@ -14,6 +14,9 @@ const POLL_MS = 3_000
 /** 累計最多多久重讀一次。別的 session 也會讓它變動，不能只看目前這個 session。 */
 const HISTORY_MS = 30_000
 
+/** 官方建議多久重讀一次。本機程式也保留同樣久。 */
+const ADVICE_MS = 10 * 60_000
+
 const START: PaneView = { tab: 'overview', days: 30, by: 'usd', isChain: false, agent: '', kind: '', cursors: [], more: {}, open: [] }
 const view = atom({ plugin: 'session-usage', key: 'view' } as const, START)
 /** 資料放在模組變數（可能很大），這裡只記錄更新次數，讓面板知道要重畫。 */
@@ -23,6 +26,11 @@ type Part = { path: string; rev: string; body: any }
 type Loaded = { sessionId: string; data?: { rev: string; version?: string; report: any; band: any }; parts: Record<string, Part>; error?: string; readAt?: number }
 let loaded: Loaded | undefined
 let timer: Timer | undefined
+
+type Advice = { period: string; items: { share: number; text: string }[] }
+let advice: { readAt: number; said: Advice | null } | undefined
+/** 官方建議；還沒讀到或沒有時是 `null`。 */
+export const adviceNow = (): Advice | null => advice?.said ?? null
 
 /** 畫面讀取這裡之後，換分頁或資料更新都會重畫。 */
 export async function viewOf($: EngineInterface): Promise<PaneView> {
@@ -86,6 +94,17 @@ async function loadOnce($: EngineInterface) {
     isChanged = true
   }
   if (isChanged) await update($, beat, n => n + 1)
+  // 要執行官方指令，比較慢，所以不讓其他內容等它。
+  if (now.error === undefined) void loadAdvice($)
+}
+
+async function loadAdvice($: EngineInterface) {
+  const readAt = await $.clock.now()
+  if (advice && readAt - advice.readAt < ADVICE_MS) return
+  advice = { readAt, said: advice?.said ?? null }
+  const body = await ask($, 'advice').catch(() => null)
+  advice = { readAt, said: body?.advice ?? null }
+  await update($, beat, n => n + 1)
 }
 
 /** 外掛 API 丟出的錯誤會帶一長串來源，只留下最後的原因。 */
