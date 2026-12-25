@@ -222,3 +222,35 @@ test('壓縮完成後更新 Context，子代理的壓縮不影響', async ($, on
   await seen.clock.advance(1_000)
   expect(last()).toBe(18_300)
 })
+
+const HOUR = 3_600_000
+const limits = (percentUsed: number) => [{ kind: 'five_hour', percentUsed, resetsAt: new Date(5 + 3 * HOUR).toISOString() }]
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：額度會提早用完時多一行提醒，不寫進快照；到了估計的時間還沒用完就重新估計`, async ($, on) => {
+    const seen = world(on, { usage: () => ({ value: { ...USAGE, rateLimits: limits(50) } }) })
+    await start($)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /5 小時額度照目前速度/ }))?.text).toContain('比重置早 1 小時')
+    expect('runOuts' in JSON.parse(seen.writes.at(-1)!.data)).toBe(false)
+    await seen.clock.advance(2 * HOUR)
+    expect(await ui.find({ type: 'Text', text: /額度照目前速度/ })).toBeFalsy()
+    await ui.unmount()
+  })
+}
+
+test('額度撐得到重置，或資料未更新時，不提醒', async ($, on) => {
+  let usage: any = { value: { ...USAGE, rateLimits: limits(30) } }
+  world(on, { usage: () => usage })
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const warned = () => ui.find({ type: 'Text', text: /額度照目前速度/ })
+  expect(await warned()).toBeFalsy()
+  usage = { value: { ...USAGE, rateLimits: limits(50) } }
+  await measure($)
+  expect(await warned()).toBeTruthy()
+  usage = { deny: 'gone' }
+  await measure($)
+  expect(await warned()).toBeFalsy()
+  await ui.unmount()
+})

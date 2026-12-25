@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import { bandOf, isNear, roomOf, segmentsOf, usedOf } from './band'
 import { HEIGHT, RUNNING, SLEEPING } from './critter'
 import { once } from './once'
 import { drawPane, meter } from './pane'
+import { runOutText } from './quota'
 import { PANE, watch } from './usage'
 
 const band = atom({ plugin: 'session-usage', key: 'band' } as const, null)
@@ -26,6 +27,9 @@ async function hasReply($: EngineInterface): Promise<boolean> {
   return !Array.isArray(recent) || recent.some(m => m.role === 'assistant')
 }
 
+/** 到了估計用完的時間還沒用完，代表速度變慢了，要重新估計。 */
+let recheck: Timer | undefined
+
 const refreshing = once()
 function refresh($: EngineInterface): Promise<void> {
   return refreshing(() => refreshOnce($))
@@ -42,9 +46,13 @@ async function refreshOnce($: EngineInterface) {
   const now = await $.clock.now()
   await update($, band, previous => bandOf(sessionId, usage, previous, now))
   const next = await read($, band)
+  recheck?.cancel()
+  recheck = undefined
   if (!next) return
+  if (!next.isStale && next.runOuts.length > 0) recheck = $.clock.after(Math.min(...next.runOuts.map(r => r.at)) - now, () => void refresh($))
+  const { runOuts: _, ...snapshot } = next
   const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
-  await $.fs.write(`${config}/session-usage/context/${sessionId}.json`, JSON.stringify(next))
+  await $.fs.write(`${config}/session-usage/context/${sessionId}.json`, JSON.stringify(snapshot))
 }
 
 export const register: Register = on => {
@@ -97,6 +105,9 @@ export const register: Register = on => {
     }
     const open = () => openPane($)
     const { percent, size } = usedOf(now)
+    // 舊版存下的資料沒有 `runOuts`。
+    const runOuts = now.isStale ? [] : (now.runOuts ?? [])
+    const at = await $.clock.now()
     return (
       <Box flexDirection="column" gap="xs" width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="md" width="100%">
@@ -114,6 +125,7 @@ export const register: Register = on => {
         </Box>
         {/* 不要放進 Button：舊版 Claude Code（例如 2.1.332）的按鈕只能放文字，放了 Box 就整段都不畫。 */}
         {meter({ Box }, segmentsOf(now, 100), e.surface === 'terminal')}
+        {runOuts.map(r => <Text key={r.kind} color="error" size="footnote" wrap="truncate-end">{runOutText(r, at)}</Text>)}
       </Box>
     )
   })

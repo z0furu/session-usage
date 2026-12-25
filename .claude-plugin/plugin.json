@@ -1,6 +1,6 @@
 {
   "name": "session-usage",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "description": "對話框上方顯示 Context 用量，並在面板顯示這個 session 的完整用量。",
   "author": { "name": "z0furu" },
   "types": "./types/index.d.ts"
