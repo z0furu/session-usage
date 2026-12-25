@@ -1,6 +1,7 @@
 import type { SessionContextBreakdown, SessionUsage } from 'claude-code'
 
 import type { Band, BandItem } from '../types'
+import { runOutsOf } from './quota'
 
 // 把 Claude Code 的用量資料轉成上方 UI 要畫的內容。純函式，不碰檔案也不碰畫面。
 
@@ -69,6 +70,7 @@ export function bandOf(sessionId: string, usage: SessionUsage | undefined, previ
     max: breakdown.rawMaxTokens,
     ...(breakdown.isAutoCompactEnabled && breakdown.autoCompactThreshold ? { threshold: breakdown.autoCompactThreshold } : {}),
     parts: [...parts.filter(p => p.isOpening), ...parts.filter(p => !p.isOpening)],
+    runOuts: runOutsOf(usage.rateLimits, now),
     isStale: false,
     at: now,
   }
