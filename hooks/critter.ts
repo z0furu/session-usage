@@ -25,11 +25,16 @@ const svg = (style: string, body: string) =>
 const TORSO = rect(8, 11, 21, 12, BODY) + rect(3, 16, 5, 4, BODY) + rect(29, 12, 3, 3, BODY)
 const LEGS = [9, 14, 20, 25].map((x, n) => rect(x, 22, 3, 6, BODY, n % 2 ? 'b' : 'a')).join('')
 
-/** 捕蟲網：桿子從背上往前伸，網子在 (x, y)。 */
-const net = (id: string, x: number, y: number) =>
-  `<g class="${id}"><path d="M14 12L${x + 8} ${y + 4}" stroke="${POLE}" stroke-width="2" shape-rendering="auto"/>` +
-  `<rect x="${x + 0.5}" y="${y + 0.5}" width="8" height="7" fill="${NET}" fill-opacity=".3" stroke="${NET}"/>` +
-  `<path d="M${x + 3.5} ${y + 1}v6M${x + 6.5} ${y + 1}v6M${x + 1} ${y + 4.5}h7" stroke="${NET}" stroke-width=".6"/></g>`
+/** 捕蟲網：桿子從背上往前伸到網框，圓形網子的中心在 (x, y)。 */
+const net = (id: string, x: number, y: number) => {
+  const reach = 5 / Math.hypot(14 - x, 12 - y)
+  const [rimX, rimY] = [x + (14 - x) * reach, y + (12 - y) * reach].map(n => n.toFixed(1))
+  return (
+    `<g class="${id}" shape-rendering="auto"><path d="M14 12L${rimX} ${rimY}" stroke="${POLE}" stroke-width="2"/>` +
+    `<circle cx="${x}" cy="${y}" r="4.8" fill="${NET}" fill-opacity=".3" stroke="${NET}" stroke-width="1.2"/>` +
+    `<path d="M${x - 1.6} ${y - 4.2}v8.4M${x + 1.6} ${y - 4.2}v8.4M${x - 4.2} ${y - 1.6}h8.4M${x - 4.2} ${y + 1.6}h8.4" stroke="${NET}" stroke-width=".6"/></g>`
+  )
+}
 
 const bugEye = (x: number) => rect(x, 22, 2, 3, EYE) + rect(x, 22, 1, 1, SHINE)
 
@@ -64,7 +69,7 @@ export const RUNNING = svg(
     '.up{animation:swing .96s step-end infinite}.down{opacity:0;animation:strike .96s step-end infinite}' +
     '@keyframes swing{50%{opacity:0}}@keyframes strike{50%{opacity:1}}' +
     '.eye{animation:blink 3.2s step-end infinite}@keyframes blink{95%{opacity:0}}.wink{animation-delay:-1.3s}',
-  `<g class="go"><g class="turn">${LEGS}<g class="bob">${TORSO}${rect(11, 14, 2, 3, EYE, 'eye')}${rect(22, 14, 2, 3, EYE, 'eye')}${net('up', 1, 1)}${net('down', -5, 6)}</g></g></g>` +
+  `<g class="go"><g class="turn">${LEGS}<g class="bob">${TORSO}${rect(11, 14, 2, 3, EYE, 'eye')}${rect(22, 14, 2, 3, EYE, 'eye')}${net('up', 5, 6.5)}${net('down', 0, 10.5)}</g></g></g>` +
     `<g class="flee"><g class="hop"><g class="face">${INSECT}</g></g></g>`,
 )
 
