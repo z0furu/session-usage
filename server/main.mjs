@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { Links } from '../core/discover.mjs'
 import { History } from '../core/history.mjs'
 import { SessionReader } from '../core/session.mjs'
+import { adviceReader, runUsage } from './advice.mjs'
 import { configDirOf, ownDirOf, proofOf, SESSION_ID } from './launch.mjs'
 
 const WEB = fileURLToPath(new URL('../web', import.meta.url))
@@ -57,7 +58,7 @@ class Readers {
   }
 }
 
-export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
+export async function startServer({ configDir, version, idleMs = IDLE_MS, readAdvice = adviceReader({ run: () => runUsage(configDir) }) }) {
   const token = randomBytes(32).toString('base64url')
   const own = ownDirOf(configDir)
   const file = join(own, 'server.json')
@@ -91,6 +92,7 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS }) {
       setImmediate(close)
       return { ok: true }
     },
+    'GET advice': async () => ({ advice: await readAdvice() }),
     'GET history': async url => {
       const days = Number(url.searchParams.get('days'))
       await history.refresh()

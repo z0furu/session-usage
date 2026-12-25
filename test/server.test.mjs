@@ -172,6 +172,15 @@ test('網頁本身不含任何 session 資料', async t => {
   assert.equal(page.body, await readFile(new URL('../web/index.html', import.meta.url), 'utf8'))
 })
 
+test('官方建議需要權杖，讀不到時是 null', async t => {
+  const advice = { period: '24h', items: [{ share: 74, text: 'x' }] }
+  const { get } = await serve(t, { readAdvice: async () => advice })
+  assert.deepEqual((await get('/api/advice')).json(), { advice })
+  assert.equal((await get('/api/advice', { authorization: '' })).status, 401)
+  const none = await serve(t, { readAdvice: async () => null })
+  assert.deepEqual((await none.get('/api/advice')).json(), { advice: null })
+})
+
 test('活動、事件和檔案都能查詢，參數不合理時採用預設值', async t => {
   const { configDir, get } = await serve(t)
   const content = [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: '/a' } }]

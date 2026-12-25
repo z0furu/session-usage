@@ -13,6 +13,7 @@ import * as usage from './views/usage.js'
 
 const POLL_MS = 2000
 const RETRY_MS = 5000
+const ADVICE_MS = 10 * 60_000
 const VIEWS = { header, overview, opening, cost, timeline, agents, usage, turns, events, history: historyView }
 /** 這些區塊只在活動資料更新時重畫，避免每次更新都重建大量元素。 */
 const HEAVY = new Set(['opening', 'timeline', 'usage', 'turns'])
@@ -35,6 +36,8 @@ const roots = Object.fromEntries(Object.keys(VIEWS).map(name => [name, h('div', 
 const state = {
   data: null,
   activity: null,
+  /** 官方建議；還沒讀到或沒有時是 `null`。 */
+  advice: null,
   isChain: false,
   open: new Set(),
   lostAt: null,
@@ -79,6 +82,16 @@ async function loadActivity() {
   }
 }
 
+let adviceAt = null
+/** 要執行官方指令，比較慢，所以不讓其他內容等它。 */
+async function loadAdvice() {
+  if (adviceAt !== null && Date.now() - adviceAt < ADVICE_MS) return
+  adviceAt = Date.now()
+  const said = await getAll('advice').catch(() => null)
+  state.advice = said?.advice ?? null
+  redraw()
+}
+
 const message = (title, text) => app.replaceChildren(h('div', { class: 'empty' }, h('h1', null, title), h('p', null, text)))
 
 function redraw() {
@@ -115,6 +128,7 @@ async function poll() {
     const isBehind = state.isBehind
     state.isBehind = false
     if (res.status !== 304 || wasLost || isBehind) redraw()
+    void loadAdvice()
     if (activityRev !== state.data.rev && !state.data.report.isEmpty) {
       activityRev = state.data.rev
       await loadActivity()

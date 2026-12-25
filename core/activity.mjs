@@ -5,7 +5,7 @@ const IDLE_MS = 15 * 60_000
 const IMAGE_TOKENS = 3000
 /** 正常的請求也會有不到 1% 沒接上快取；真正重建時至少兩成，取中間偏低的值。 */
 const REBUILT_RATIO = 0.05
-/** Context 超過這個大小後，繼續帶著舊內容的費用算成可以省的。 */
+/** Context 超過這個大小後，重讀超出部分的費用算成多花的。 */
 const LARGE_CONTEXT = 200_000
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/g
 const DETAIL_KEYS = ['description', 'command', 'file_path', 'path', 'pattern', 'query', 'url', 'skill', 'prompt', 'text']
@@ -251,7 +251,7 @@ export class Activity {
   }
 
   /**
-   * 可能可以省的費用，兩項不重疊，可以相加。只計算有公布價格的請求。
+   * 重讀舊對話多花的費用，兩項不重疊，可以相加。只計算有公布價格的請求。
    * `rebuilt`：重建快取比直接讀取快取多花的部分。
    * `large`：Context 超過 `limit` 之後，每個請求重讀超出部分的費用。只算之前送過的內容，新加入的不算。
    */

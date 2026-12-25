@@ -37,9 +37,9 @@ const AVOIDABLE_SHARE = 0.05
 const AVOIDABLE_USD = 0.1
 
 /**
- * 給不懂 token 和快取的人看的說明，所以不用技術名詞。
- * 可以省的費用，金額高的在前：`{ usd, items: { id, title, usd, why, next }[] }`。
- * `items` 是空的代表沒有明顯可以省的；無法判斷（還沒載入或都沒有價格）時是 `null`。
+ * 給不懂 token 和快取的人看的說明，所以不用技術名詞。只列事實：紀錄看不出該怎麼改，建議交給官方。
+ * 重讀舊對話多花的費用，金額高的在前：`{ usd, items: { id, title, usd, why }[] }`。
+ * `items` 是空的代表沒有明顯多花；無法判斷（還沒載入或都沒有價格）時是 `null`。
  */
 export function avoidableOf(activity, total) {
   const found = activity?.avoidable
@@ -50,23 +50,52 @@ export function avoidableOf(activity, total) {
       id: 'large',
       title: '對話太長，一直重讀',
       usd: large.usd,
-      why: `Claude 每做一步，都要把前面的對話從頭讀一遍，對話越長，每一步越貴。這次有 ${count(large.count)} 步是在對話很長時做的。`,
-      next: '下次：換一件事做，就開新的 session；同一件事還沒做完，先輸入 /compact 把對話變短。',
+      why: `Claude 每做一步，都要把前面的對話從頭讀一遍，對話越長，每一步越貴。這次有 ${count(large.count)} 步是在對話很長時做的。多長算長是這個工具自己訂的；如果工作需要前面的內容，這筆錢就省不掉。`,
     },
     {
       id: 'rebuilt',
-      title: `隔太久或換模型，整段重讀 ${count(rebuilt.count)} 次`,
+      title: `整段重讀 ${count(rebuilt.count)} 次`,
       usd: rebuilt.usd,
-      why: 'Claude 會暫時記住讀過的對話，這時重讀很便宜。隔太久才回來，或中途換模型，就要用貴很多的價格整段重讀。',
-      next: '下次：同一件事盡量一次做完；隔很久才回來，就開新的 session。',
+      why: 'Claude 會暫時記住讀過的對話，這時重讀很便宜。隔太久才回來、中途換模型或工具有變動時，就要用貴很多的價格整段重讀。',
     },
   ]
     .filter(i => i.usd >= AVOIDABLE_USD && i.usd / total.usd >= AVOIDABLE_SHARE)
     .sort((a, b) => b.usd - a.usd)
   return { usd: items.reduce((n, i) => n + i.usd, 0), items }
 }
-export const AVOIDABLE_NONE = '沒有明顯可以省的費用'
-export const avoidableTitle = (found, total) => `花了 ${cost(total)}，其中最多 ${usd(found.usd)} 可以省`
+export const AVOIDABLE_NONE = '沒有明顯多花在重讀的費用'
+export const avoidableTitle = (found, total) => `花了 ${cost(total)}，其中 ${usd(found.usd)} 是重讀舊對話多花的`
+
+/** 官方建議目前只有英文。看得懂的句子換成中文，其他保留原文。 */
+const ADVICE = [
+  [/^Start fresh when you switch tasks$/, '換工作時重新開始對話'],
+  [/^Compact before you step away$/, '離開前先壓縮對話'],
+  [/^Run fewer sessions at once$/, '減少同時執行的 session'],
+  [/^Review sessions active over many hours$/, '檢查持續很多小時的 session'],
+  [/^Check which models your subagents use$/, '檢查子代理用了哪些模型'],
+  [/^See what fills your context$/, '查看 Context 被什麼占用'],
+  [/^Turn off MCP servers you don't use$/, '關掉用不到的 MCP 伺服器'],
+  [/^Turn off skills you don't use$/, '關掉用不到的 skill'],
+  [/^Remove agents you don't use$/, '移除用不到的子代理'],
+  [/^Turn off (.+) when you don't need it$/, '不需要時關掉 $1'],
+  [/^Review the "(.+)" plugin$/, '檢查外掛「$1」'],
+  [/^Trim (.+)$/, '精簡 $1'],
+  [/^Switch from (\w+) to (\w+) effort$/, '把 effort 從 $1 改成 $2'],
+  [/^run (\/.+)$/, '執行 $1'],
+  [/^(\S+) tokens per request$/, '每個請求 $1 token'],
+  [/^up to (\d+) at once$/, '最多同時 $1 個'],
+  [/^share covers whole sessions, not only subagents$/, '比例以整個 session 計算，不只子代理'],
+]
+export const adviceLabel = text =>
+  text
+    .split(' · ')
+    .map(part => {
+      const [pattern, said] = ADVICE.find(([p]) => p.test(part)) ?? []
+      return pattern ? part.replace(pattern, said) : part
+    })
+    .join(' · ')
+export const ADVICE_TITLE = 'Claude Code 官方建議'
+export const adviceNote = ({ period }) => `依這台電腦最近 ${period === '24h' ? '24 小時' : '7 天'}所有 session 的用量，不只目前這個。百分比是這項建議涉及多少用量，不是能省多少，各項會重疊。`
 
 /** 例如「Opus 5.5 high（快速）」。 */
 export const modelLabel = m => `${modelName(m.model)}${m.effort ? ` ${m.effort}` : ''}${m.isFast ? '（快速）' : ''}${m.isAdvisor ? '（顧問）' : ''}`
