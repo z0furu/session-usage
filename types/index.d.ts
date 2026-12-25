@@ -7,6 +7,9 @@ export type BandPart = { id: string; tokens: number; color: string; isOpening: b
 /** 照目前速度，會在重置前用完的額度。`at` 是估計用完的時間。 */
 export type RunOut = { kind: string; at: number; reset: number }
 
+/** 快取還有幾分鐘過期，0 是已經過期。`tokens` 是過期後下一個請求要重新寫入的量。 */
+export type CacheLeft = { minutes: number; isSoon: boolean; tokens?: number }
+
 /** 對話框上方 UI 的資料。沒有 `threshold` 代表自動壓縮已關閉。 */
 export type Band = {
   sessionId: string
@@ -15,6 +18,7 @@ export type Band = {
   threshold?: number
   parts: BandPart[]
   runOuts: RunOut[]
+  cache?: CacheLeft
   isStale: boolean
   at: number
 }

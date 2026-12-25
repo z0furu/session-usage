@@ -254,3 +254,24 @@ test('額度撐得到重置，或資料未更新時，不提醒', async ($, on) 
   expect(await warned()).toBeFalsy()
   await ui.unmount()
 })
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：閒置時倒數快取，過期後顯示要重新寫入多少；工作中不顯示，也不寫進快照`, async ($, on) => {
+    const promptCache = { isWarm: true, expiresAt: 5 + 2 * 60_000, ttl: '1h', recacheTokens: 309_600 }
+    const seen = world(on, { usage: () => ({ value: { ...USAGE, promptCache } }) })
+    await start($)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const text = async () => (await ui.find({ key: 'cache' }))?.text
+    expect(await text()).toBe('快取剩 2 分')
+    await seen.clock.advance(60_000)
+    expect(await text()).toBe('快取剩 1 分')
+    await seen.clock.advance(60_000)
+    expect(await text()).toBe('快取已過期（重寫 309.6k）')
+    expect('cache' in JSON.parse(seen.writes.at(-1)!.data)).toBe(false)
+    expect(seen.writes.length).toBe(1)
+    await ui.unmount()
+    const busy = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface })
+    expect(await busy.find({ key: 'cache' })).toBeFalsy()
+    await busy.unmount()
+  })
+}

@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
 import { bandOf, isNear, roomOf, segmentsOf, usedOf } from './band'
+import { cacheOf, cacheText, nextChangeOf } from './cache'
 import { HEIGHT, RUNNING, SLEEPING } from './critter'
 import { once } from './once'
 import { drawPane, meter } from './pane'
@@ -30,6 +31,21 @@ async function hasReply($: EngineInterface): Promise<boolean> {
 /** 到了估計用完的時間還沒用完，代表速度變慢了，要重新估計。 */
 let recheck: Timer | undefined
 
+/** 快取的倒數：分鐘數改變時才更新畫面，過期後停止。每次收到回覆，快取會重新計時。 */
+let countdown: Timer | undefined
+async function count($: EngineInterface, sessionId: string, usage: SessionUsage | undefined) {
+  const now = await $.clock.now()
+  const cache = cacheOf(usage?.promptCache, now)
+  await update($, band, held => (held?.sessionId === sessionId ? { ...held, cache } : held))
+  countdown?.cancel()
+  const wait = nextChangeOf(usage?.promptCache, now)
+  countdown = wait === undefined ? undefined : $.clock.after(wait, () => void recount($))
+}
+async function recount($: EngineInterface) {
+  const sessionId = await $.session.id()
+  await count($, sessionId, await $.session.usage().catch(() => undefined))
+}
+
 const refreshing = once()
 function refresh($: EngineInterface): Promise<void> {
   return refreshing(() => refreshOnce($))
@@ -45,12 +61,13 @@ async function refreshOnce($: EngineInterface) {
   const usage = await $.session.usage({ breakdown: 'summary' }).catch(() => undefined)
   const now = await $.clock.now()
   await update($, band, previous => bandOf(sessionId, usage, previous, now))
+  await count($, sessionId, usage)
   const next = await read($, band)
   recheck?.cancel()
   recheck = undefined
   if (!next) return
   if (!next.isStale && next.runOuts.length > 0) recheck = $.clock.after(Math.min(...next.runOuts.map(r => r.at)) - now, () => void refresh($))
-  const { runOuts: _, ...snapshot } = next
+  const { runOuts: _, cache: __, ...snapshot } = next
   const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
   await $.fs.write(`${config}/session-usage/context/${sessionId}.json`, JSON.stringify(snapshot))
 }
@@ -108,6 +125,8 @@ export const register: Register = on => {
     // 舊版存下的資料沒有 `runOuts`。
     const runOuts = now.isStale ? [] : (now.runOuts ?? [])
     const at = await $.clock.now()
+    // 工作中每個請求都會重新計時，倒數沒有意義。
+    const cache = e.props.isWorking || now.isStale ? undefined : now.cache
     return (
       <Box flexDirection="column" gap="xs" width="100%">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="md" width="100%">
@@ -117,6 +136,7 @@ export const register: Register = on => {
           </Button>
           {critter}
           <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={1}>
+            {cache && <Text key="cache" dimColor={!cache.isSoon} color={cache.isSoon ? 'warning' : undefined} size="footnote" wrap="truncate-end">{cacheText(cache)}</Text>}
             <Text dimColor={!isNear(now)} color={isNear(now) ? 'error' : undefined} size="footnote" wrap="truncate-end">
               {`${isNear(now) ? '⚠ ' : ''}${roomOf(now)}`}
             </Text>
