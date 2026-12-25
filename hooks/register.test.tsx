@@ -261,7 +261,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const seen = world(on, { usage: () => ({ value: { ...USAGE, promptCache } }) })
     await start($)
     const ui = await $.ui.mount({ ...BAND, surface })
-    const text = async () => (await ui.find({ key: 'cache' }))?.text
+    const text = async () => (await ui.find({ type: 'Text', text: /^快取/ }))?.text
     expect(await text()).toBe('快取剩 2 分')
     await seen.clock.advance(60_000)
     expect(await text()).toBe('快取剩 1 分')
@@ -271,7 +271,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(seen.writes.length).toBe(1)
     await ui.unmount()
     const busy = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface })
-    expect(await busy.find({ key: 'cache' })).toBeFalsy()
+    expect(await busy.find({ type: 'Text', text: /^快取/ })).toBeFalsy()
     await busy.unmount()
   })
 }

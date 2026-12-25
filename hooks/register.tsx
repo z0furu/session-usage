@@ -136,7 +136,7 @@ export const register: Register = on => {
           </Button>
           {critter}
           <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={1}>
-            {cache && <Text key="cache" dimColor={!cache.isSoon} color={cache.isSoon ? 'warning' : undefined} size="footnote" wrap="truncate-end">{cacheText(cache)}</Text>}
+            {cache && <Text dimColor={!cache.isSoon} color={cache.isSoon ? 'warning' : undefined} size="footnote" wrap="truncate-end">{cacheText(cache)}</Text>}
             <Text dimColor={!isNear(now)} color={isNear(now) ? 'error' : undefined} size="footnote" wrap="truncate-end">
               {`${isNear(now) ? '⚠ ' : ''}${roomOf(now)}`}
             </Text>
@@ -145,7 +145,7 @@ export const register: Register = on => {
         </Box>
         {/* 不要放進 Button：舊版 Claude Code（例如 2.1.332）的按鈕只能放文字，放了 Box 就整段都不畫。 */}
         {meter({ Box }, segmentsOf(now, 100), e.surface === 'terminal')}
-        {runOuts.map(r => <Text key={r.kind} color="error" size="footnote" wrap="truncate-end">{runOutText(r, at)}</Text>)}
+        {runOuts.map(r => <Text color="error" size="footnote" wrap="truncate-end">{runOutText(r, at)}</Text>)}
       </Box>
     )
   })
