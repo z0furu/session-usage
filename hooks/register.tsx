@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code'
 
+import { addCommand, endedOf, finishSoon, isBusy, keepCommands, lookAtAgents } from './background'
 import { bandOf, isNear, roomOf, segmentsOf, usedOf } from './band'
 import { cacheOf, cacheText, nextChangeOf } from './cache'
 import { HEIGHT, RUNNING, SLEEPING } from './critter'
@@ -76,6 +77,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     await refresh($)
+    await lookAtAgents($)
     return result
   })
 
@@ -86,6 +88,35 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) await refresh($)
+    else finishSoon($)
+    return next(e)
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId !== undefined) await lookAtAgents($)
+    return next(e)
+  })
+
+  on('classic.Stop', async ($, e, next) => {
+    await keepCommands($, e.background_tasks)
+    await lookAtAgents($)
+    return next(e)
+  })
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    const { backgroundTaskId: id, backgroundEndsWithFinalResponse: isBound } = (ran.result ?? {}) as { backgroundTaskId?: string; backgroundEndsWithFinalResponse?: true }
+    // 會隨子代理一起結束的指令不會有結束通知，記了就停不下來。
+    if (id && !isBound) await addCommand($, id)
+    return ran
+  })
+
+  // 指令結束或被停止時都有通知，主對話閒置時也一樣。
+  on('session.append', { door: 'queue' }, ($, e, next) => {
+    for (const block of e.message.content) {
+      const id = block.type === 'text' ? endedOf(block.text) : undefined
+      if (id) finishSoon($, id)
+    }
     return next(e)
   })
 
@@ -108,12 +139,13 @@ export const register: Register = on => {
     let critter = null
     if (e.surface === 'desktop') {
       const { Svg } = $.ui.resolve(e)
+      const isRunning = e.props.isWorking || (await isBusy($, now.sessionId))
       // `width={0}` 加上 `flexGrow`：只用剩下的空間，不會擠到兩邊的文字。圖的寬度會自動縮到外框的寬度。
       critter = (
         <Box width={0} minWidth={0} flexGrow={1} minHeight={HEIGHT / ROW_PX} overflow="hidden">
           <Svg
-            source={e.props.isWorking ? RUNNING : SLEEPING}
-            alt={e.props.isWorking ? 'Claude 工作中，小動物拿著網子追蟲' : 'Claude 閒置，小動物在打瞌睡'}
+            source={isRunning ? RUNNING : SLEEPING}
+            alt={isRunning ? 'Claude 或背景工作執行中，小動物拿著網子追蟲' : 'Claude 閒置，小動物在打瞌睡'}
             width={4096}
             height={HEIGHT}
           />

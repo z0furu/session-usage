@@ -23,6 +23,9 @@ export type Band = {
   at: number
 }
 
+/** 主對話以外還在執行的工作。`commands` 是背景指令的 ID。 */
+export type Background = { sessionId: string; commands: string[]; isAgentRunning: boolean }
+
 export type PaneTab = 'overview' | 'history' | 'agents' | 'tools' | 'turns' | 'events'
 
 /** 面板目前顯示什麼。 */
@@ -47,6 +50,6 @@ export type PaneView = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-usage': { band: Band | null; view: PaneView; beat: number }
+    'session-usage': { band: Band | null; background: Background | null; view: PaneView; beat: number }
   }
 }
