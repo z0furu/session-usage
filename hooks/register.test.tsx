@@ -25,7 +25,7 @@ const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stde
 const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
 
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
-function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any } = {}) {
+function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any; agents?: () => any } = {}) {
   const seen = { runs: [] as string[][], toasts: [] as string[], opened: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
   mock.env(on, { HOME: '/home/me' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -33,6 +33,7 @@ function world(on: On, over: { open?: () => any; run?: (argv: readonly string[])
   on('session.id', () => ({ value: over.sid?.() ?? SID }))
   on('session.messages', () => over.messages?.() ?? { value: [said('user'), said('assistant')] })
   on('session.usage', () => over.usage?.() ?? { value: USAGE })
+  on('agent.list', () => over.agents?.() ?? { value: [] })
   on('fs.write', (_, e) => {
     seen.writes.push({ path: e.path, data: e.text })
     return { value: undefined } as any
@@ -95,13 +96,160 @@ test('桌面版：工作中跑步、閒置打瞌睡，用量改變時不換圖',
     return svg
   }
   const [running, sleeping] = [await draw(true), await draw(false)]
-  expect(running.alt).toContain('工作中')
+  expect(running.alt).toContain('執行中')
   expect(sleeping.alt).toContain('打瞌睡')
   expect(running.source === sleeping.source).toBe(false)
   // 圖的內容一變，動畫就會從頭播放。
   tokens = 400_000
   await measure($)
   expect((await draw(true)).source).toBe(running.source)
+})
+
+/** 桌面版對話框上方那張圖的說明，主對話已經回完。 */
+async function critterAlt($: any, isWorking = false): Promise<string> {
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking }, surface: 'desktop' })
+  const { alt } = (await ui.find({ type: 'Svg' }))?.props as any
+  await ui.unmount()
+  return alt
+}
+const CHASING = '追蟲'
+const DOZING = '打瞌睡'
+const SETTLE_MS = 1_000
+const stop = ($: any, background_tasks?: object[]) => $.classic.Stop({ stop_hook_active: false, background_tasks })
+const shell = (id: string) => ({ id, type: 'shell', status: 'running', description: 'x', command: 'sleep 1' })
+const notice = ($: any, id: string, status?: string) =>
+  $.session.append({
+    door: 'queue',
+    origin: { kind: 'engine' },
+    uuid: `n-${id}`,
+    message: { type: 'user', role: 'user', content: [{ type: 'text', text: `<task-notification>\n<task-id>${id}</task-id>\n${status ? `<status>${status}</status>\n` : ''}<summary>x</summary>\n</task-notification>` }] },
+  })
+/** 補上這些事件底下由 Claude Code 回答的部分。 */
+function background(on: On) {
+  on('classic.Stop', () => ({}) as any)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+}
+const agentStart = ($: any, agentId: string) => $.turn.start({ text: 'x', turnId: 't', agentId })
+const agentEnd = ($: any, agentId: string, reason = 'answer') =>
+  $.turn.complete({ answer: '', durationMs: 1, isAborted: reason === 'aborted', turnId: 't', agentId, reason })
+
+for (const ending of ['completed', 'failed', 'killed']) {
+  test(`背景子代理執行時追蟲，${ending} 後回到打瞌睡`, async ($, on) => {
+    let status = 'running'
+    const seen = world(on, { agents: () => ({ value: [{ id: 'a1', status }] }) })
+    background(on)
+    await start($)
+    await agentStart($, 'a1')
+    expect(await critterAlt($)).toContain(CHASING)
+    status = ending
+    await agentEnd($, 'a1', ending === 'completed' ? 'answer' : 'aborted')
+    await seen.clock.advance(SETTLE_MS)
+    expect(await critterAlt($)).toContain(DOZING)
+  })
+
+  test(`背景指令執行時追蟲，${ending} 後回到打瞌睡`, async ($, on) => {
+    const seen = world(on)
+    background(on)
+    await start($)
+    await stop($, [shell('b1'), shell('b2')])
+    expect(await critterAlt($)).toContain(CHASING)
+    await notice($, 'b1', ending)
+    await seen.clock.advance(SETTLE_MS)
+    expect(await critterAlt($)).toContain(CHASING)
+    await notice($, 'b2', ending)
+    await seen.clock.advance(SETTLE_MS)
+    expect(await critterAlt($)).toContain(DOZING)
+  })
+}
+
+test('閒置、等待中或已結束的子代理不算執行', async ($, on) => {
+  world(on, { agents: () => ({ value: ['idle', 'waiting', 'completed', 'failed', 'killed'].map(status => ({ id: status, status })) }) })
+  background(on)
+  await start($)
+  // 閒置的隊友也會列在 `background_tasks`，要以代理清單的狀態為準。
+  await stop($, [{ id: 'idle', type: 'teammate', status: 'running', description: 'x' }, { id: 'waiting', type: 'subagent', status: 'running', description: 'x' }])
+  expect(await critterAlt($)).toContain(DOZING)
+})
+
+test('回合被中斷、沒有 Stop 時，也知道 Bash 轉到背景；隨回覆結束的指令不算', async ($, on) => {
+  let id = 'b1'
+  world(on)
+  background(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id, ...(id === 'b1' && { backgroundEndsWithFinalResponse: true }) } }) as any)
+  await start($)
+  const bash = () => $.tool.call({ tool: 'Bash', input: { command: 'sleep 9', run_in_background: true } } as any)
+  await bash()
+  expect(await critterAlt($)).toContain(DOZING)
+  id = 'b2'
+  await bash()
+  expect(await critterAlt($)).toContain(CHASING)
+})
+
+test('進度通知不算結束；漏掉結束通知時，下一次回合結束會修正', async ($, on) => {
+  const seen = world(on)
+  background(on)
+  await start($)
+  await stop($, [shell('b1')])
+  await notice($, 'b1')
+  await seen.clock.advance(SETTLE_MS)
+  expect(await critterAlt($)).toContain(CHASING)
+  await stop($, [])
+  await seen.clock.advance(SETTLE_MS)
+  expect(await critterAlt($)).toContain(DOZING)
+})
+
+test('換 session 後不沿用背景工作的狀態，還在跑的會重新列入', async ($, on) => {
+  let sid = SID
+  world(on, { sid: () => sid })
+  background(on)
+  await start($)
+  await stop($, [shell('b1')])
+  sid = '22222222-2222-4222-8222-222222222222'
+  await measure($)
+  expect(await critterAlt($)).toContain(DOZING)
+  await stop($, [shell('b1')])
+  expect(await critterAlt($)).toContain(CHASING)
+})
+
+test('主對話和背景工作接續時，圖和說明都不變，動畫不會從頭播放', async ($, on) => {
+  const seen = world(on)
+  background(on)
+  await start($)
+  const image = async (isWorking: boolean) => {
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking }, surface: 'desktop' })
+    const { source, alt } = (await ui.find({ type: 'Svg' }))?.props as any
+    await ui.unmount()
+    return source + alt
+  }
+  const before = await image(true)
+  await stop($, [shell('b1')])
+  expect(await image(false)).toBe(before)
+  // 指令結束後主對話會接手，中間不能先睡著。
+  await notice($, 'b1', 'completed')
+  expect(await image(false)).toBe(before)
+  await seen.clock.advance(SETTLE_MS)
+  expect(await image(true)).toBe(before)
+})
+
+test('舊版沒有代理清單和背景工作資料時，照原本方式顯示', async ($, on) => {
+  world(on, { agents: () => ({ deny: 'unsupported' }) })
+  background(on)
+  await start($)
+  await stop($)
+  await agentStart($, 'a1')
+  expect(await critterAlt($)).toContain(DOZING)
+  expect(await critterAlt($, true)).toContain(CHASING)
+})
+
+test('背景工作執行時，主對話閒置仍顯示快取倒數', async ($, on) => {
+  world(on, { usage: () => ({ value: { ...USAGE, promptCache: { isWarm: true, ttl: '5m', expiresAt: 5 + 120_000, recacheTokens: 309_600 } } }) })
+  background(on)
+  await start($)
+  await stop($, [shell('b1')])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^快取/ }))?.text).toBe('快取剩 2 分')
+  await ui.unmount()
 })
 
 test('終端機沒有向量圖，不畫小動物', async ($, on) => {
