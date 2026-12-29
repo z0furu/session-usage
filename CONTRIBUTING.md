@@ -51,7 +51,7 @@
    node scripts/check-version.mjs
    ```
 
-3. 用 squash 合併，讓 `main` 的每個 commit 對應一個 PR。如果其他 PR 先合併了，要先更新分支，版本號也要再往上升。
+3. 測試、下一節的檢查和 CI 都通過後，直接用 squash 合併，不用再問使用者。CI 沒通過就不能合併。squash 會讓 `main` 的每個 commit 對應一個 PR。如果其他 PR 先合併了，要先更新分支，版本號也要再往上升。
 
 ## 合併前確認沒有改壞原本的功能
 
