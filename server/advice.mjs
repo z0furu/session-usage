@@ -31,12 +31,18 @@ export function envOf(configDir, env = process.env) {
 }
 
 /** 從 Dock 開啟的桌面版，PATH 通常找不到 `claude`，所以依序找常見位置。 */
+export function claudePlaces(env, platform = process.platform) {
+  const places = platform === 'win32'
+    ? ['claude.exe', join(homedir(), '.local', 'bin', 'claude.exe')]
+    : ['claude', join(homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+  return [env.CLAUDE_CODE_EXECPATH, ...places].filter(Boolean)
+}
+
 export async function runUsage(configDir) {
   const env = envOf(configDir)
-  const places = [env.CLAUDE_CODE_EXECPATH, 'claude', join(homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].filter(Boolean)
-  for (const claude of places) {
+  for (const claude of claudePlaces(env)) {
     try {
-      const running = promisify(execFile)(claude, ARGS, { cwd: tmpdir(), env, timeout: TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 })
+      const running = promisify(execFile)(claude, ARGS, { cwd: tmpdir(), env, timeout: TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true })
       running.child.stdin.end()
       return (await running).stdout
     } catch (error) {

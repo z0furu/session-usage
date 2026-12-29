@@ -9,7 +9,7 @@ import { Links } from '../core/discover.mjs'
 import { History } from '../core/history.mjs'
 import { SessionReader } from '../core/session.mjs'
 import { adviceReader, runUsage } from './advice.mjs'
-import { configDirOf, ownDirOf, proofOf, SESSION_ID } from './launch.mjs'
+import { configDirOf, isEntry, ownDirOf, proofOf, SESSION_ID } from './launch.mjs'
 
 const WEB = fileURLToPath(new URL('../web', import.meta.url))
 const IDLE_MS = 30 * 60_000
@@ -176,4 +176,4 @@ export async function startServer({ configDir, version, idleMs = IDLE_MS, readAd
   return { ...info, address, close, closed }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await startServer({ configDir: configDirOf(), version: process.argv[2] ?? '0' })
+if (isEntry(import.meta.url)) await startServer({ configDir: configDirOf(), version: process.argv[2] ?? '0' })

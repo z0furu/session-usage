@@ -476,7 +476,7 @@ function toolUse(s: Scene) {
         : files.length === 0
           ? [muted(s, '沒有用 Read 工具讀過檔案。')]
           : batch(s, 'files', files, f => {
-              const cut = f.path.lastIndexOf('/') + 1
+              const cut = Math.max(f.path.lastIndexOf('/'), f.path.lastIndexOf('\\')) + 1
               return (
                 <Box flexDirection="column" width="100%">
                   {line(s, f.path.slice(cut), `${count(f.count)} 次 · ${about(f.tokens)}`)}

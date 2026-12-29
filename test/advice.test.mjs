@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { adviceReader, envOf, parseAdvice } from '../server/advice.mjs'
+import { adviceReader, claudePlaces, envOf, parseAdvice } from '../server/advice.mjs'
 
 const TEXT = `You are currently using your subscription to power your Claude Code usage
 
@@ -49,4 +49,10 @@ test('10 分鐘內只執行一次，同時要求也共用；失敗時是 null，
 test('預設的設定資料夾不能明確指定，否則官方指令會找不到登入資料', () => {
   assert.equal('CLAUDE_CONFIG_DIR' in envOf(join(homedir(), '.claude'), { CLAUDE_CONFIG_DIR: join(homedir(), '.claude') }), false)
   assert.equal(envOf('/other', {}).CLAUDE_CONFIG_DIR, '/other')
+})
+
+test('依平台尋找 claude，Claude Code 提供的位置優先', () => {
+  const windows = claudePlaces({ CLAUDE_CODE_EXECPATH: 'C:\\x\\claude.exe' }, 'win32')
+  assert.deepEqual(windows, ['C:\\x\\claude.exe', 'claude.exe', join(homedir(), '.local', 'bin', 'claude.exe')])
+  assert.deepEqual(claudePlaces({}, 'darwin'), ['claude', join(homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'])
 })

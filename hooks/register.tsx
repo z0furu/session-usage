@@ -69,7 +69,9 @@ async function refreshOnce($: EngineInterface) {
   if (!next) return
   if (!next.isStale && next.runOuts.length > 0) recheck = $.clock.after(Math.min(...next.runOuts.map(r => r.at)) - now, () => void refresh($))
   const { runOuts: _, cache: __, ...snapshot } = next
-  const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
+  // Windows 的使用者資料夾是 USERPROFILE；Git Bash 的 HOME 可能指向別處，所以不優先採用。
+  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
+  const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
   await $.fs.write(`${config}/session-usage/context/${sessionId}.json`, JSON.stringify(snapshot))
 }
 

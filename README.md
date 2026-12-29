@@ -44,9 +44,12 @@ Claude Code 外掛，顯示目前 session 的 Context 用量，並在 Claude Cod
 
 ## 需求
 
-- macOS
-- Claude Code 桌面版或終端機版
-- Node.js 22 以上（`brew install node`）。不需要其他套件。
+- 下列其中一種：
+  - macOS，Claude Code 桌面版或終端機版
+  - Windows 11，Claude Code 桌面版（**實驗性**：計算和本機程式有自動測試，面板的畫面還沒有實際確認過）。不支援終端機版和 WSL
+- Node.js 22 以上，不需要其他套件
+  - macOS：`brew install node`
+  - Windows：從 [nodejs.org](https://nodejs.org) 下載安裝，再重新開啟 Claude Code
 
 ## 安裝
 
@@ -69,7 +72,7 @@ claude plugin install session-usage@session-usage
 | 什麼時候 | 做什麼 | 程式 |
 |---|---|---|
 | session 開始、每次回覆後、壓縮後 | 向 Claude Code 取得 Context 用量，寫入 `~/.claude/session-usage/context/`。內容是各項目的大小和名稱（MCP 工具、skill、`CLAUDE.md` 的路徑等），不含對話文字 | `hooks/register.tsx` |
-| 按「詳情」或「在瀏覽器開啟」 | 尋找 Node.js（必要時執行一次 `zsh -lc 'command -v node'`），啟動本機程式 | `hooks/server.ts`、`server/launch.mjs` |
+| 按「詳情」或「在瀏覽器開啟」 | 尋找 Node.js（macOS 必要時執行一次 `zsh -lc 'command -v node'`），啟動本機程式 | `hooks/server.ts`、`server/launch.mjs` |
 | 面板或網頁開著時 | 讀取 `~/.claude/projects/` 裡**所有** session 的紀錄，不只目前這個：要找出 `/clear` 之前的段落和另外開的 Claude，也用來計算「累計」。看「累計」時還會讀取專案的 `.git` 檔，判斷是不是 worktree | `core/discover.mjs`、`core/history.mjs` |
 | 面板或網頁開著時，最多每 10 分鐘一次 | 執行官方的 `claude -p "/usage"` 取得建議。不呼叫模型、不花 token、不留下 session 紀錄，也不載入其他外掛。這個指令會自己向 Anthropic 查詢你的方案額度 | `server/advice.mjs` |
 
@@ -292,7 +295,7 @@ claude plugin marketplace remove session-usage
 | `~/.claude/session-usage/server.json` | 本機程式的連接埠與權杖，只有本人能讀取 |
 | `~/.claude/session-usage/server.log` | 本機程式的錯誤訊息，每次啟動時清空 |
 
-有設定 `CLAUDE_CONFIG_DIR` 時，以它取代 `~/.claude`。
+有設定 `CLAUDE_CONFIG_DIR` 時，以它取代 `~/.claude`。Windows 的 `~` 是 `C:\Users\你的帳號`，權杖檔由使用者資料夾本身的權限保護。
 
 本機程式只接受這台電腦的連線，沒有權杖就讀不到資料。30 分鐘沒有人使用會自動結束。
 

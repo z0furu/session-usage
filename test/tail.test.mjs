@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { Tail } from '../core/tail.mjs'
-import { lines, tempConfig } from './helpers.mjs'
+import { NO_CHMOD, lines, tempConfig } from './helpers.mjs'
 
 const file = async (t, text) => {
   const path = join(await tempConfig(t), 'a.jsonl')
@@ -90,7 +90,7 @@ test('檔案不存在是 missing，出現後正常讀取', async t => {
   assert.deepEqual([now.status, ns(now), now.wasReset], ['ok', [1], false])
 })
 
-test('讀取失敗是 stale，恢復後從原位置繼續', async t => {
+test('讀取失敗是 stale，恢復後從原位置繼續', NO_CHMOD, async t => {
   const path = await file(t, lines([{ n: 1 }]))
   const tail = new Tail(path)
   await tail.poll()

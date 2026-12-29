@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, win32 } from 'node:path'
 
 import { Activity } from './activity.mjs'
 import { listRecords } from './discover.mjs'
@@ -11,21 +11,26 @@ import { AgentReader } from './session.mjs'
 const TOP = 10
 /** 同時讀取的檔案數。紀錄檔可能很大，太多會占用大量記憶體。 */
 const READING = 8
-const WORKTREE = /^(.+?)\/\.(?:claude\/)?worktrees\/[^/]+/
-const SCRATCH = /\/scratch-workspaces\/|^(?:\/private)?\/(?:tmp|var\/folders)\//
+const WORKTREE = /^(.+?)[\\/]\.(?:claude[\\/])?worktrees[\\/][^\\/]+/
+const WORKSPACE = /[\\/]scratch-workspaces[\\/]/
+const SCRATCH = /^(?:\/private)?\/(?:tmp|var\/folders)\//
+const WINDOWS_SCRATCH = /^[a-z]:\\users\\[^\\]+\\appdata\\local\\temp(?:\\|$)/i
+
+/** Windows 的同一個資料夾有好幾種寫法（`c:\\a`、`C:/a`），統一成一種。其他路徑不變。 */
+const tidy = path => (/^[a-z]:[\\/]/i.test(path) ? win32.normalize(path[0].toUpperCase() + path.slice(1)) : path)
 
 /** 工作資料夾屬於哪個專案。git worktree 算原本的專案；暫存資料夾沒有專案，是 `null`。 */
 export async function projectOf(cwd) {
-  if (!cwd || cwd.includes('/scratch-workspaces/')) return null
+  if (!cwd || WORKSPACE.test(cwd)) return null
   // 專案裡的 worktree 用完通常會刪掉，所以先看路徑，不依賴檔案還在不在。
-  const from = WORKTREE.exec(cwd)?.[1] ?? cwd
+  const from = tidy(WORKTREE.exec(cwd)?.[1] ?? cwd)
   for (let dir = from; dir !== dirname(dir) && dir !== homedir(); dir = dirname(dir)) {
     const git = join(dir, '.git')
     const info = await stat(git).catch(() => null)
     if (info?.isDirectory()) return dir
-    if (info?.isFile()) return /^gitdir: (.+)\/\.git\/worktrees\/[^/]+\s*$/.exec(await readFile(git, 'utf8').catch(() => ''))?.[1] ?? dir
+    if (info?.isFile()) return tidy(/^gitdir: (.+)\/\.git\/worktrees\/[^/]+\s*$/.exec(await readFile(git, 'utf8').catch(() => ''))?.[1] ?? dir)
   }
-  return SCRATCH.test(from) ? null : from
+  return SCRATCH.test(from) || WINDOWS_SCRATCH.test(from) ? null : from
 }
 
 /** `cacheRead` 是 `up` 裡從快取讀取的部分。 */
