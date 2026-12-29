@@ -163,13 +163,17 @@ export const register: Register = on => {
     const cache = e.props.isWorking || now.isStale ? undefined : now.cache
     return (
       <Box flexDirection="column" gap="xs" width="100%">
-        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="md" width="100%">
-          <Button plain key="line" onPress={open}>
-            <Text weight="medium">Context {percent}</Text>
-            <Text dimColor>{`  ${size}`}</Text>
-          </Button>
-          {critter}
-          <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={1}>
+        {/* 對話欄很窄時要換行：左邊的按鈕不會縮，不換行就會把右邊的文字和「詳情」推出框外。 */}
+        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap="md" rowGap="xs" width="100%">
+          {/* 小動物和文字同一組，換行時才不會自己占一列。 */}
+          <Box flexDirection="row" alignItems="center" gap="md" flexGrow={1} flexShrink={1} minWidth={0}>
+            <Button plain key="line" onPress={open}>
+              <Text weight="medium">Context {percent}</Text>
+              <Text dimColor>{`  ${size}`}</Text>
+            </Button>
+            {critter}
+          </Box>
+          <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="xs" flexShrink={1} minWidth={0}>
             {cache && <Text dimColor={!cache.isSoon} color={cache.isSoon ? 'warning' : undefined} size="footnote" wrap="truncate-end">{cacheText(cache)}</Text>}
             <Text dimColor={!isNear(now)} color={isNear(now) ? 'error' : undefined} size="footnote" wrap="truncate-end">
               {`${isNear(now) ? '⚠ ' : ''}${roomOf(now)}`}

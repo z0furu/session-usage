@@ -290,6 +290,18 @@ test('開場內容沒有價格時只顯示大小', async ($, on) => {
   await ui.unmount()
 })
 
+/** 放不下時會把右邊換到下一行的列。 */
+const wrapping = async (ui: any): Promise<string[]> =>
+  (await ui.findAll({ type: 'Box' })).filter((b: any) => b.props.justifyContent === 'space-between' && b.props.flexWrap === 'wrap').map((b: any) => b.text)
+
+test('面板很窄時，收合標題右邊的數字換到下一行，不會把標題省略掉', async ($, on) => {
+  const seen = world(on)
+  const ui = await open($, seen.clock)
+  const rows = await wrapping(ui)
+  for (const title of ['每次對話的費用', '費用估算']) expect(rows.some(text => text.includes(title))).toBe(true)
+  await ui.unmount()
+})
+
 test('標題和更新時間在同一行，標題太長時省略', async ($, on) => {
   const seen = world(on, { report: () => report({ title: '很長的標題'.repeat(30) }) })
   const ui = await open($, seen.clock)
@@ -315,6 +327,7 @@ test('Context 區塊顯示壓縮次數和上次壓縮後的用量', async ($, on
   const ui = await open($, seen.clock)
   const said = await words(ui)
   for (const part of ['80.0k / 200.0k（40%）', '167.0k 時自動壓縮', '開場內容 20.0k', '已壓縮 1 次，共釋放 140.0k', '上次壓縮後 ↑4.0k ↓300']) expect(said).toContain(part)
+  expect((await wrapping(ui)).some(text => text.includes('80.0k / 200.0k（40%）'))).toBe(true)
   await ui.unmount()
 })
 

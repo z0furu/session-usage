@@ -63,6 +63,17 @@ function line({ ui: { Box, Text } }: Scene, left: any, right?: string, isDim = f
   )
 }
 
+/** 左邊是短的固定文字時用這個：面板太窄放不下時，數字換到下一行靠右，不省略左邊的字。 */
+function pair({ ui: { Box, Text } }: Scene, left: any, right: string, isDim = false) {
+  const style = { dimColor: isDim, size: isDim ? 'footnote' : undefined }
+  return (
+    <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap="md" width="100%">
+      <Box flexShrink={1} minWidth={0}>{typeof left === 'string' ? <Text {...style}>{left}</Text> : left}</Box>
+      <Box flexShrink={1} flexGrow={1} minWidth={0} justifyContent="flex-end"><Text tabular {...style}>{right}</Text></Box>
+    </Box>
+  )
+}
+
 function legend({ ui: { Box, Text } }: Scene, items: [string, string][]) {
   return (
     <Box flexDirection="row" flexWrap="wrap" columnGap="md" width="100%">
@@ -91,7 +102,7 @@ function foldSection(s: Scene, name: string, title: string, right: string, ...ch
   const { isOpen, mark, toggle } = foldOf(s, key)
   return (
     <Box flexDirection="column" gap="sm" width="100%">
-      {line(s, <Button plain key={key} label={`${isOpen ? '收起' : '展開'}${title}`} onPress={toggle}><Text weight="semibold">{`${mark} ${title}`}</Text></Button>, right)}
+      {pair(s, <Button plain key={key} label={`${isOpen ? '收起' : '展開'}${title}`} onPress={toggle}><Text weight="semibold">{`${mark} ${title}`}</Text></Button>, right)}
       {isOpen && children.flat().filter(Boolean)}
     </Box>
   )
@@ -148,7 +159,7 @@ function avoidable(s: Scene) {
     <Box flexDirection="column" gap="md" width="100%">
       {found.items.map(i => (
         <Box flexDirection="column" width="100%">
-          {line(s, i.title, usd(i.usd))}
+          {pair(s, i.title, usd(i.usd))}
           {muted(s, i.why)}
         </Box>
       ))}
@@ -171,7 +182,7 @@ function context(s: Scene) {
   return section(
     s,
     'Context',
-    line(s, `${tokens(band.tokens)} / ${tokens(band.max)}（${percent(band.tokens / band.max)}）${band.isStale ? ' · 未更新' : ''}`, band.threshold === undefined ? '自動壓縮已關閉' : `${tokens(band.threshold)} 時自動壓縮`),
+    pair(s, `${tokens(band.tokens)} / ${tokens(band.max)}（${percent(band.tokens / band.max)}）${band.isStale ? ' · 未更新' : ''}`, band.threshold === undefined ? '自動壓縮已關閉' : `${tokens(band.threshold)} 時自動壓縮`),
     meter(s.ui, segmentsOf(band, 100), s.isTerminal),
     legend(s, [[COLORS.opening, `開場內容 ${tokens(opening)}`], [COLORS.messages, `對話 ${tokens(band.tokens - opening)}`]]),
     compactions > 0 && muted(s, join(`已壓縮 ${count(compactions)} 次，共釋放 ${tokens(freed)}`, since && `主代理上次壓縮後 ↑${tokens(since.up)} ↓${tokens(since.down)}`)),
@@ -439,7 +450,7 @@ function agents(s: Scene) {
       </Box>
     )
   }
-  return section(s, `代理（${count(all.length)}）`, line(s, `合計 · ↑${tokens(total?.up)} ↓${tokens(total?.down)} · ${count(total?.requests)} 個請求`, cost(total), true), ...batch(s, 'agents', rows, draw))
+  return section(s, `代理（${count(all.length)}）`, pair(s, `合計 · ↑${tokens(total?.up)} ↓${tokens(total?.down)} · ${count(total?.requests)} 個請求`, cost(total), true), ...batch(s, 'agents', rows, draw))
 }
 
 // 工具
