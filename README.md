@@ -329,6 +329,10 @@ npm test
 node scripts/audit.mjs
 ```
 
-`audit.mjs` 用另一份獨立的 Python 程式，核對這台電腦所有已結束的 session，只印出統計數字。
+```bash
+node scripts/compare.mjs
+```
+
+`audit.mjs` 用另一份獨立的 Python 程式，核對這台電腦所有已結束的 session，只印出統計數字。`compare.mjs` 用同樣的紀錄，比對目前的程式和 `../session-usage` 裡已發布的版本。
 
 設計文件在 [docs/superpowers/specs](docs/superpowers/specs/2026-12-19-session-usage-design.md)，尚未製作的項目在 [TODO.md](TODO.md)。
