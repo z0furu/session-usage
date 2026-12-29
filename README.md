@@ -46,7 +46,7 @@ Claude Code 外掛，顯示目前 session 的 Context 用量，並在 Claude Cod
 
 - 下列其中一種：
   - macOS，Claude Code 桌面版或終端機版
-  - Windows 11，Claude Code 桌面版（**實驗性**：計算和本機程式有自動測試，面板的畫面還沒有實際確認過）。不支援終端機版和 WSL
+  - Windows 10（1809 以上）或 Windows 11，Claude Code 桌面版（**實驗性**：計算和本機程式只在 GitHub 的 Windows Server 上自動測試過，Windows 10 和 11 都還沒有實際確認過畫面）。不支援終端機版和 WSL
 - Node.js 22 以上，不需要其他套件
   - macOS：`brew install node`
   - Windows：從 [nodejs.org](https://nodejs.org) 下載安裝，再重新開啟 Claude Code

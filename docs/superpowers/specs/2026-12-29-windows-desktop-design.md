@@ -1,12 +1,12 @@
-# 支援 Windows 11 桌面版
+# 支援 Windows 桌面版
 
 ## 目的
 
-讓使用 Windows 11 桌面版 Claude Code 的人也能看到 session 用量，數字和 macOS 一樣正確。
+讓使用 Windows 10（1809 以上）和 Windows 11 桌面版 Claude Code 的人也能看到 session 用量，數字和 macOS 一樣正確。
 
 ## 範圍（使用者 2026-12-29 選定）
 
-- 只處理 Windows 11 桌面版，先標為「實驗性」。面板要有人在 Windows 桌面版實際看過，才拿掉這個標示。
+- 只處理桌面版。原本只有 Windows 11，使用者同一天要求加上 Windows 10；程式沒有用到 Windows 11 才有的功能，所以不需要另外處理。先標為「實驗性」。面板要有人在 Windows 桌面版實際看過，才拿掉這個標示。
 - macOS 的行為不變。
 - 不做：終端機版、WSL、獨立的 Windows 安裝程式。
 
@@ -34,4 +34,4 @@
 ## 驗證
 
 - GitHub 在 macOS 和 Windows 都執行全部測試。用 `chmod` 模擬「讀不到檔案」的測試在 Windows 上略過，因為 Windows 不會因此擋下讀取。
-- 桌面版畫面無法自動驗證，要在 Windows 11 上實際開過。
+- 桌面版畫面無法自動驗證，要在 Windows 上實際開過。GitHub 沒有 Windows 10 的測試環境。
