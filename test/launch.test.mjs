@@ -4,13 +4,14 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-import { ensureServer } from '../server/launch.mjs'
-import { tempConfig } from './helpers.mjs'
+import { ensureServer, openCommand } from '../server/launch.mjs'
+import { NO_CHMOD, tempConfig } from './helpers.mjs'
 
 const SID = '11111111-1111-4111-8111-111111111111'
-const LAUNCH = new URL('../server/launch.mjs', import.meta.url).pathname
+const LAUNCH = fileURLToPath(new URL('../server/launch.mjs', import.meta.url))
 const run = promisify(execFile)
 
 test('第二次會重用同一個程式', async t => {
@@ -27,7 +28,7 @@ test('同時啟動也只留下一個程式', async t => {
   assert.equal(new Set(all.map(s => s.pid)).size, 1)
 })
 
-test('只有本人能讀取權杖', async t => {
+test('只有本人能讀取權杖', NO_CHMOD, async t => {
   const configDir = await tempConfig(t)
   const { token } = await ensureServer({ configDir, version: '1' })
   const file = join(configDir, 'session-usage', 'server.json')
@@ -81,4 +82,10 @@ test('別的程式占用舊連接埠時，不會收到權杖', async t => {
   assert.notEqual(now.port, port)
   assert.ok(heard.length > 0)
   assert.ok(heard.every(h => !h.includes('old-secret')))
+})
+
+test('依平台開啟預設瀏覽器，Windows 不經過 cmd', () => {
+  const url = `http://127.0.0.1:1/s/${SID}#t=a-b_c`
+  assert.deepEqual(openCommand(url, 'darwin', {}), ['/usr/bin/open', [url]])
+  assert.deepEqual(openCommand(url, 'win32', { SystemRoot: 'D:\\Windows' }), ['D:\\Windows\\System32\\rundll32.exe', ['url.dll,FileProtocolHandler', url]])
 })

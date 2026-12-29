@@ -92,7 +92,7 @@ export async function listRecords(configDir) {
       const path = join(root, project, entry.name)
       if (entry.isDirectory()) {
         const dir = join(path, 'subagents')
-        for (const name of await list(dir, { recursive: true })) if (/(?:^|\/)agent-[^/]+\.jsonl$/.test(name)) records.push({ path: join(dir, name), sid: entry.name, kind: 'subagent' })
+        for (const name of await list(dir, { recursive: true })) if (/^agent-.+\.jsonl$/.test(basename(name))) records.push({ path: join(dir, name), sid: entry.name, kind: 'subagent' })
       } else if (entry.name.endsWith('.jsonl')) records.push({ path, sid: basename(entry.name, '.jsonl'), kind: 'main' })
     }
   }

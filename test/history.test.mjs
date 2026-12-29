@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { appendFile, chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { Links } from '../core/discover.mjs'
 import { History, projectOf } from '../core/history.mjs'
 import { totalsOf, Ledger } from '../core/ledger.mjs'
-import { assistant, derived, lines, sid, tempConfig, user, writeAgent, writeSession } from './helpers.mjs'
+import { NO_CHMOD, assistant, derived, lines, sid, tempConfig, user, writeAgent, writeSession } from './helpers.mjs'
 
 const NOW = new Date(2026, 11, 20, 15)
 /** 當地時間 12 月 `day` 日 `hour` 點。 */
@@ -84,6 +85,19 @@ test('worktree 併回原專案，子資料夾算同一個專案，暫存資料�
   for (const cwd of ['/private/tmp/x', '/tmp/x', '/Users/me/Library/Application Support/Claude/scratch-workspaces/a/b', null]) assert.equal(await projectOf(cwd), null, String(cwd))
 })
 
+test('Windows 的路徑：worktree 併回原專案，磁碟機代號不分大小寫，暫存資料夾沒有專案', async () => {
+  const app = 'C:\\gone\\app'
+  for (const cwd of [app, 'c:\\gone\\app', 'C:/gone/app', `${app}\\.claude\\worktrees\\x\\src`, `${app}\\.worktrees\\x`]) assert.equal(await projectOf(cwd), app, cwd)
+  for (const cwd of ['C:\\Users\\me\\AppData\\Local\\Temp', 'c:\\Users\\me\\AppData\\Local\\Temp\\x', 'C:\\Users\\me\\AppData\\Roaming\\Claude\\scratch-workspaces\\a\\b']) assert.equal(await projectOf(cwd), null, cwd)
+})
+
+test('子資料夾裡的子代理也算進累計', async t => {
+  const config = await tempConfig(t)
+  await writeSession(config, 'p', sid(1), [ask('a', 19)])
+  await writeAgent(config, 'p', sid(1), 'workflows/run1/x', [ask('b', 19)])
+  assert.equal((await read(historyOf(config))).total.requests, 2)
+})
+
 test('session 的專案採用最常用的資料夾；同名的專案加上上層資料夾區分', async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', sid(1), [ask('a', 19, { cwd: '/one/app' }), ask('b', 19, { cwd: '/one/app' }), ask('c', 19, { cwd: '/else' })])
@@ -127,6 +141,8 @@ test('主代理和子代理的模型分開統計；每個 session 列出各代�
   await writeSession(config, 'p', sid(1), [ask('a', 19, { effort: 'medium', ...big }), ask('b', 19, { effort: 'medium' })])
   await writeAgent(config, 'p', sid(1), 'x', [ask('c', 19, { model: 'claude-sonnet-5-5', effort: 'medium' }), ask('d', 19, { effort: 'medium', ...big })], { agentType: 'general-purpose', description: 'Review Task 3' })
   await writeAgent(config, 'p', sid(1), 'y', [ask('e', 19, { effort: 'medium' })], { agentType: 'Explore' })
+  // 副本比較晚建立。Windows 的時鐘較粗，不等一下的話兩個檔案的建立時間會相同。
+  await sleep(50)
   await writeAgent(config, 'p', sid(1), 'copy', [ask('e', 19, { effort: 'medium' })])
   await writeSession(config, 'q', sid(2), [user({ text: '另外的工作', ts: at(19) }), ask('f', 19, { effort: 'medium' }), derived(sid(2), { id: sid(1), via: 'subprocess', started: sid(2) })])
   const all = await read(historyOf(config))
@@ -187,7 +203,7 @@ test('開場內容、子代理和重建快取也有 Token 量，不受有沒有�
   assert.deepEqual(all.kindTokens, { opening: 2200, others: 207, rebuilt: 1000 })
 })
 
-test('新增的內容會更新，被刪除的紀錄不再計入，讀取失敗時保留上次的數字並回報', async t => {
+test('新增的內容會更新，被刪除的紀錄不再計入，讀取失敗時保留上次的數字並回報', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   const path = await writeSession(config, 'p', sid(1), [ask('a', 19)])
   const other = await writeSession(config, 'p', sid(2), [ask('b', 19)])

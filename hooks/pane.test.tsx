@@ -67,9 +67,9 @@ const PARTS: Record<string, any> = { history: HISTORY, activity: ACTIVITY, files
 const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 const ok = (body: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) } })
 
-function world(on: On, over: { report?: () => any; fetch?: (url: string) => any; run?: (argv: readonly string[]) => any; sid?: () => string; isOpen?: () => boolean } = {}) {
+function world(on: On, over: { parts?: Record<string, any>; report?: () => any; fetch?: (url: string) => any; run?: (argv: readonly string[]) => any; sid?: () => string; isOpen?: () => boolean; env?: Record<string, string> } = {}) {
   const seen = { runs: [] as string[][], urls: [] as string[], tokens: new Set<unknown>(), clock: mock.clock(on, { now: 5 }) }
-  mock.env(on, { HOME: '/home/me' })
+  mock.env(on, over.env ?? { HOME: '/home/me' })
   on('session.id', () => ({ value: over.sid?.() ?? SID }))
   on('ui.panes', () => ({ value: over.isOpen?.() === false ? [] : [{ id: 'session-usage', title: '用量', isPlaced: true }] }) as any)
   on('process.run', (_, e) => {
@@ -82,7 +82,7 @@ function world(on: On, over: { report?: () => any; fetch?: (url: string) => any;
     const said = over.fetch?.(e.url)
     if (said) return said
     const part = /\/api\/(?:session\/[^/?]+\/)?([a-z]+)(?=\?)/.exec(e.url.replace(/session\/[^/?]+(\?|$)/, ''))?.[1]
-    if (part) return ok(PARTS[part])
+    if (part) return ok(over.parts?.[part] ?? PARTS[part])
     return e.url.includes('rev=r1') ? { value: { status: 304, ok: false, headers: {}, text: '' } } : ok({ rev: 'r1', version: '1.2.3', report: over.report?.() ?? report(), band: null })
   })
   return seen
@@ -420,6 +420,34 @@ test('找不到 node 時在面板說明怎麼安裝', async ($, on) => {
   const ui = await open($, seen.clock)
   expect(await words(ui)).toContain('brew install node')
   expect(await ui.find({ key: 'retry' })).toBeTruthy()
+  await ui.unmount()
+})
+
+const WINDOWS = { OS: 'Windows_NT', USERPROFILE: 'C:\\Users\\me', ProgramFiles: 'C:\\Program Files', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }
+
+test('Windows 找不到 node 時說明到官網安裝，不執行 zsh', async ($, on) => {
+  const seen = world(on, { env: WINDOWS, run: () => ({ deny: 'ENOENT' }) })
+  const ui = await open($, seen.clock)
+  const said = await words(ui)
+  expect(said).toContain('nodejs.org')
+  expect(said).not.toContain('brew')
+  expect(seen.runs.some(a => a[0]!.startsWith('/'))).toBe(false)
+  await ui.unmount()
+})
+
+test('Windows 的 PATH 裡沒有 node 時使用官方安裝位置', async ($, on) => {
+  const seen = world(on, { env: WINDOWS, run: argv => (argv[0] === 'node' ? { deny: 'ENOENT' } : undefined) })
+  const ui = await open($, seen.clock)
+  expect(launches(seen.runs).at(-1)?.[0]).toBe('C:\\Program Files\\nodejs\\node.exe')
+  await ui.unmount()
+})
+
+test('讀過的檔案在 Windows 也分成檔名和資料夾', async ($, on) => {
+  const seen = world(on, { parts: { files: { files: [{ path: 'C:\\p\\src\\a.ts', count: 3, ranges: ['全部'], tokens: 500, agents: [SID] }] } } })
+  const ui = await open($, seen.clock)
+  await ui.press({ key: 'tab-tools' })
+  await seen.clock.advance(1)
+  expect((await words(ui)).split('\n')).toContain('a.ts')
   await ui.unmount()
 })
 

@@ -9,7 +9,6 @@ permissions:
 
 jobs:
   check:
-    # 這個外掛只支援 macOS
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -29,3 +28,22 @@ jobs:
         run: claude plugin validate .
       - name: 測試
         run: npm test
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 安裝 Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      # 分開執行，其中一項失敗時仍看得到另一項的結果
+      - name: 計算和本機程式的測試
+        run: node --test test/*.test.mjs
+      - name: 外掛端的測試
+        if: always()
+        run: claude plugin test .

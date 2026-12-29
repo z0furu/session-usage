@@ -3,11 +3,12 @@ import { execFile } from 'node:child_process'
 import { appendFile, chmod, copyFile, link, mkdir, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import { Links } from '../core/discover.mjs'
 import { SessionReader } from '../core/session.mjs'
-import { assistant, derived, lines, sid, tempConfig, user, writeAgent, writeSession } from './helpers.mjs'
+import { NO_CHMOD, assistant, derived, lines, sid, tempConfig, user, writeAgent, writeSession } from './helpers.mjs'
 
 const S = sid(1)
 const reqs = (prefix, n, more) => Array.from({ length: n }, (_, i) => assistant({ id: `${prefix}${i}`, ...more }))
@@ -54,7 +55,7 @@ test('壓縮後總數不減少', async t => {
   assert.equal(after.compactions.length, 1)
 })
 
-test('一個子代理讀取失敗時，數字不變並標示未更新，恢復後繼續', async t => {
+test('一個子代理讀取失敗時，數字不變並標示未更新，恢復後繼續', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 1))
   const path = await writeAgent(config, 'p', S, 'a', reqs('a', 3))
@@ -73,7 +74,7 @@ test('一個子代理讀取失敗時，數字不變並標示未更新，恢復�
   assert.deepEqual(back.staleAgents, [])
 })
 
-test('從一開始就讀不到的子代理沒有數字，不當成 0', async t => {
+test('從一開始就讀不到的子代理沒有數字，不當成 0', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 1))
   await chmod(await writeAgent(config, 'p', S, 'a', reqs('a', 3)), 0)
@@ -238,14 +239,14 @@ test('500 個子代理、超過 10 MB，總數正確，同時更新也不重複'
   assert.equal((await session.refresh()).total.requests, 1501)
 })
 
-test('從未讀到任何紀錄時沒有總數，不當成 0', async t => {
+test('從未讀到任何紀錄時沒有總數，不當成 0', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   await chmod(await writeSession(config, 'p', S, reqs('m', 3)), 0)
   const r = await reader(config).refresh()
   assert.deepEqual([r.total, r.chainTotal, r.isEmpty, r.staleAgents], [null, null, false, [S]])
 })
 
-test('projects 資料夾讀不到時標示讀取失敗，不當成還沒有紀錄', async t => {
+test('projects 資料夾讀不到時標示讀取失敗，不當成還沒有紀錄', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 3))
   const session = reader(config)
@@ -279,7 +280,7 @@ test('同一個子代理在兩個專案資料夾都有時只算一次', async t 
   assert.deepEqual([r.total.requests, r.agents.length], [5, 2])
 })
 
-test('子代理資料夾讀取失敗時要標示不完整，其他資料夾照常計算', async t => {
+test('子代理資料夾讀取失敗時要標示不完整，其他資料夾照常計算', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   const path = await writeSession(config, 'p', S, reqs('m', 1))
   await writeAgent(config, 'p', S, 'a', reqs('a', 2))
@@ -298,7 +299,7 @@ test('子代理資料夾讀取失敗時要標示不完整，其他資料夾照�
   assert.deepEqual([none.total.requests, none.isPartial], [1, true])
 })
 
-test('不相關的專案資料夾讀不到時，不影響這個 session', async t => {
+test('不相關的專案資料夾讀不到時，不影響這個 session', NO_CHMOD, async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 1))
   const other = join(config, 'projects', 'other')
@@ -352,12 +353,17 @@ test('紀錄檔被清空或改寫時，累計不減少', async t => {
 test('指令輸出 JSON，找不到時說明原因', async t => {
   const config = await tempConfig(t)
   await writeSession(config, 'p', S, reqs('m', 2))
-  const bin = new URL('../bin/session-usage.mjs', import.meta.url).pathname
+  const bin = fileURLToPath(new URL('../bin/session-usage.mjs', import.meta.url))
   const run = id => promisify(execFile)(process.execPath, [bin, id, '--json'], { env: { ...process.env, CLAUDE_CONFIG_DIR: config } })
   assert.equal(JSON.parse((await run(S)).stdout).total.requests, 2)
   const failed = await run(sid(9)).catch(e => e)
   assert.equal(failed.code, 1)
   assert.match(failed.stderr, /找不到/)
+})
+
+test('指令說明哪些紀錄從未讀到', NO_CHMOD, async t => {
+  const config = await tempConfig(t)
+  const bin = fileURLToPath(new URL('../bin/session-usage.mjs', import.meta.url))
   await chmod(await writeSession(config, 'p', S, reqs('m', 2)), 0)
   const unread = await promisify(execFile)(process.execPath, [bin, S], { env: { ...process.env, CLAUDE_CONFIG_DIR: config } })
   assert.match(unread.stdout, /請求 —　↑ —　↓ —　估算 —/)

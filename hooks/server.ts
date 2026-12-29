@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 // 啟動本機程式並向它要資料。
 
 const NODE_MISSING = '找不到 Node.js 22 以上。請在終端機執行 brew install node，再按一次「重試」。'
+const NODE_MISSING_WINDOWS = '找不到 Node.js 22 以上。請到 https://nodejs.org 下載安裝，重新開啟 Claude Code，再按一次「詳情」。'
 const NODE_PLACES = ['node', '/opt/homebrew/bin/node', '/usr/local/bin/node']
 
 type Reach = { base: string; token: string }
@@ -18,6 +19,21 @@ async function isNewEnough($: EngineInterface, node: string): Promise<boolean> {
   return Number(major) >= 22
 }
 
+async function isWindows($: EngineInterface): Promise<boolean> {
+  return (await $.env.get('OS')) === 'Windows_NT'
+}
+
+// 剛裝好 Node.js 時，已經開著的 Claude Code 還是舊的 PATH，所以也找官方安裝程式的位置。
+async function findNodeOnWindows($: EngineInterface): Promise<string | null> {
+  if (await isNewEnough($, 'node')) return 'node'
+  const programs = await $.env.get('ProgramFiles')
+  const local = await $.env.get('LOCALAPPDATA')
+  for (const node of [programs && `${programs}\\nodejs\\node.exe`, local && `${local}\\Programs\\nodejs\\node.exe`]) {
+    if (node && (await isNewEnough($, node))) return node
+  }
+  return null
+}
+
 // 從 Dock 開啟的桌面版，PATH 通常沒有 Homebrew，所以依序找常見位置，最後問登入 shell。
 async function findNode($: EngineInterface): Promise<string | null> {
   for (const node of NODE_PLACES) if (await isNewEnough($, node)) return node
@@ -26,8 +42,9 @@ async function findNode($: EngineInterface): Promise<string | null> {
 }
 
 async function launch($: EngineInterface, flags: string[]): Promise<string> {
-  const node = await findNode($)
-  if (!node) throw new Error(NODE_MISSING)
+  const onWindows = await isWindows($)
+  const node = onWindows ? await findNodeOnWindows($) : await findNode($)
+  if (!node) throw new Error(onWindows ? NODE_MISSING_WINDOWS : NODE_MISSING)
   const line = await stdoutOf($, [node, `${$.plugin.root}/server/launch.mjs`, ...flags, await $.session.id()])
   let said: { ok?: unknown; url?: unknown; reason?: unknown } = {}
   try {

@@ -92,6 +92,11 @@ test('開場內容附上各項目的大小：MCP 依伺服器、skill 依外掛�
   expect(itemsOf('messages')).toBe(undefined)
 })
 
+test('Windows 的 CLAUDE.md 也只顯示最後兩層路徑', () => {
+  const band = bandOf('s', usage({ categories: [category('memory_files', 40)], memoryFiles: [{ path: 'C:\\Users\\me\\p\\CLAUDE.md', type: 'Project', tokens: 40 }] }), null, 1)!
+  expect(band.parts[0].items!.map(i => i.name)).toEqual(['p/CLAUDE.md'])
+})
+
 test('沒有延後載入時，引擎標示未載入的 MCP 工具也都在 Context 裡，全部列出', () => {
   const mcpTools = [{ name: 'mcp__a__x', serverName: 'a', tokens: 100, isLoaded: true }, { name: 'mcp__b__y', serverName: 'b', tokens: 900, isLoaded: false }]
   const band = bandOf('s', usage({ categories: [category('mcp_tools', 1002)], mcpTools }), null, 1)!

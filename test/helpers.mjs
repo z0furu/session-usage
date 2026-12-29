@@ -4,6 +4,9 @@ import { dirname, join } from 'node:path'
 
 import { stopServer } from '../server/launch.mjs'
 
+/** 用 `chmod` 讓檔案讀不到的測試。Windows 不會因此擋下讀取，所以略過。 */
+export const NO_CHMOD = { skip: process.platform === 'win32' && 'Windows 沒有這種檔案權限' }
+
 /** 暫存的 Claude 設定資料夾。測試結束後先停止在裡面啟動的本機程式，再刪除資料夾。 */
 export async function tempConfig(t) {
   const dir = await mkdtemp(join(tmpdir(), 'session-usage-'))

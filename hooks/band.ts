@@ -38,7 +38,7 @@ function detailsOf({ categories, mcpTools, skills, memoryFiles, systemTools, age
       const key = s.source === 'built-in' ? 'built-in' : (s.pluginName ?? s.name)
       return { key, name: key === 'built-in' ? 'Claude Code 內建' : key, tokens: s.tokens, names: [s.name] }
     })),
-    memory_files: itemsOf((memoryFiles ?? []).map(f => ({ key: f.path, name: f.path.split('/').slice(-2).join('/'), tokens: f.tokens, names: [] }))),
+    memory_files: itemsOf((memoryFiles ?? []).map(f => ({ key: f.path, name: f.path.split(/[\\/]/).slice(-2).join('/'), tokens: f.tokens, names: [] }))),
     system_tools: itemsOf((systemTools ?? []).map(t => ({ key: t.name, name: t.name, tokens: t.tokens, names: [] }))),
     custom_agents: itemsOf((agents ?? []).map(a => ({ key: a.agentType, name: a.agentType, tokens: a.tokens, names: [] }))),
   }

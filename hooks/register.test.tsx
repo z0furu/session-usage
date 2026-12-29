@@ -25,9 +25,9 @@ const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stde
 const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
 
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
-function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any; agents?: () => any } = {}) {
+function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any; agents?: () => any; env?: Record<string, string> } = {}) {
   const seen = { runs: [] as string[][], toasts: [] as string[], opened: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
-  mock.env(on, { HOME: '/home/me' })
+  mock.env(on, over.env ?? { HOME: '/home/me' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.id', () => ({ value: over.sid?.() ?? SID }))
@@ -321,12 +321,21 @@ test('換了 session 後不顯示上一個 session 的數字', async ($, on) => 
   await ui.unmount()
 })
 
+const slashed = (path: string) => path.replaceAll('\\', '/')
+
 test('寫入 Context 快照給網頁使用', async ($, on) => {
   const seen = world(on)
   await start($)
   const last = seen.writes.at(-1)!
-  expect(last.path).toBe(`/home/me/.claude/session-usage/context/${SID}.json`)
+  expect(slashed(last.path)).toMatch(new RegExp(`^(?:[A-Z]:)?/home/me/\\.claude/session-usage/context/${SID}\\.json$`))
   expect(JSON.parse(last.data).tokens).toBe(309_600)
+})
+
+test('Windows 的 Context 快照寫在使用者資料夾，不受 Git Bash 的 HOME 影響', async ($, on) => {
+  const seen = world(on, { env: { OS: 'Windows_NT', USERPROFILE: 'C:\\Users\\me', HOME: '/h/me' } })
+  await start($)
+  // 在 macOS 執行測試時，引擎會把 `C:\\` 當成相對路徑，前面多一段目前的資料夾。
+  expect(slashed(seen.writes.at(-1)!.path)).toContain(`C:/Users/me/.claude/session-usage/context/${SID}.json`)
 })
 
 test('還沒有對話時不顯示也不寫快照，第一次回覆後才顯示，壓縮後仍然顯示', async ($, on) => {
