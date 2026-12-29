@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { appendFile, chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { Links } from '../core/discover.mjs'
 import { History, projectOf } from '../core/history.mjs'
@@ -140,6 +141,8 @@ test('主代理和子代理的模型分開統計；每個 session 列出各代�
   await writeSession(config, 'p', sid(1), [ask('a', 19, { effort: 'medium', ...big }), ask('b', 19, { effort: 'medium' })])
   await writeAgent(config, 'p', sid(1), 'x', [ask('c', 19, { model: 'claude-sonnet-5-5', effort: 'medium' }), ask('d', 19, { effort: 'medium', ...big })], { agentType: 'general-purpose', description: 'Review Task 3' })
   await writeAgent(config, 'p', sid(1), 'y', [ask('e', 19, { effort: 'medium' })], { agentType: 'Explore' })
+  // 副本比較晚建立。Windows 的時鐘較粗，不等一下的話兩個檔案的建立時間會相同。
+  await sleep(50)
   await writeAgent(config, 'p', sid(1), 'copy', [ask('e', 19, { effort: 'medium' })])
   await writeSession(config, 'q', sid(2), [user({ text: '另外的工作', ts: at(19) }), ask('f', 19, { effort: 'medium' }), derived(sid(2), { id: sid(1), via: 'subprocess', started: sid(2) })])
   const all = await read(historyOf(config))
