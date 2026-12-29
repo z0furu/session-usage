@@ -85,6 +85,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface}：寬度不夠時換行，右側的文字和詳情按鈕不會被切掉`, async ($, on) => {
+    world(on)
+    await start($)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const boxes = (await ui.findAll({ type: 'Box' })).map(b => b.props as any)
+    expect(boxes.find(b => b.justifyContent === 'space-between').flexWrap).toBe('wrap')
+    // 裝著說明和按鈕的那一組。
+    const right = boxes.find(b => b.flexShrink === 1 && !b.flexGrow)
+    expect([right.flexWrap, right.minWidth]).toEqual(['wrap', 0])
+    await ui.unmount()
+  })
+}
+
 test('桌面版：工作中跑步、閒置打瞌睡，用量改變時不換圖', async ($, on) => {
   let tokens = 309_600
   world(on, { usage: () => ({ value: { ...USAGE, context: { ...USAGE.context, breakdown: { ...USAGE.context.breakdown, totalTokens: tokens } } } }) })
