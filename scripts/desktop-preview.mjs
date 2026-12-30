@@ -94,11 +94,12 @@ for (const width of ${JSON.stringify(PANE_WIDTHS)}) test('pane ' + width, async 
 })
 `)
   writeFileSync(join(plugin, 'hooks', 'preview-band.test.tsx'), `${fixturesOf('register.test.tsx')}${out}
-for (const width of ${JSON.stringify(BAND_WIDTHS)}) for (const isWorking of [false, true]) test('band ' + width + isWorking, async ($, on) => {
-  world(on)
+const FILES = { 'running.svg': { data: DRAWING }, 'sleeping.svg': { data: DRAWING.replace('#5078f0', '#9a86c8') } }
+for (const width of ${JSON.stringify(BAND_WIDTHS)}) for (const isWorking of [false, true]) for (const name of ['band', 'band-custom']) test(name + width + isWorking, async ($, on) => {
+  world(on, name === 'band' ? {} : { files: FILES })
   await start($)
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking, bodyColumns: Math.floor(width / ${CELL}) }, surface: 'desktop' })
-  await show(ui, isWorking ? 'band-working' : 'band-idle', width)
+  await show(ui, name + (isWorking ? '-working' : '-idle'), width)
   await ui.unmount()
 })
 `)
@@ -106,7 +107,7 @@ for (const width of ${JSON.stringify(BAND_WIDTHS)}) for (const isWorking of [fal
   if (error) throw error
   const lines = `${stdout}\n${stderr}`.split('\n')
   const scenes = lines.filter(line => line.startsWith('@@')).map(line => JSON.parse(line.slice(2)))
-  const expected = PANE_WIDTHS.length * 7 + BAND_WIDTHS.length * 2
+  const expected = PANE_WIDTHS.length * 7 + BAND_WIDTHS.length * 4
   if (status !== 0 || scenes.length !== expected) throw new Error(`外掛只畫出 ${scenes.length}／${expected} 個畫面：\n${lines.filter(line => !line.startsWith('@@')).join('\n')}`)
   return scenes
 }

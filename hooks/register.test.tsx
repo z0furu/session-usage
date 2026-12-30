@@ -1,6 +1,8 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
+import { RUNNING, SLEEPING } from './critter'
+
 const SID = '11111111-1111-4111-8111-111111111111'
 const category = (id: string, tokens: number, kind = 'used') => ({ id, name: id, tokens, color: 'permission', isDeferred: false, kind })
 const USAGE = {
@@ -24,9 +26,19 @@ const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stde
 
 const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
 
+/** 自訂圖片資料夾裡的檔案。沒有內容代表讀取失敗。 */
+type Files = Record<string, { data?: string; size?: number; mtimeMs?: number }>
+const CRITTER_DIR = '/home/me/.claude/session-usage/critter/'
+/** 在 macOS 執行時，引擎會把 `C:\\` 當成相對路徑，前面多一段目前的資料夾；在 Windows 執行時則會多一個磁碟代號。 */
+const slashed = (path: string) => path.replaceAll('\\', '/')
+const isIn = (dir: string, path: string) => slashed(path).replace(/\/?$/, '/').endsWith(dir)
+const DRAWING = '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="56"><style>.g{animation:hop 1s step-end infinite}@keyframes hop{50%{transform:translateY(-6px)}}</style><path class="g" fill="#5078f0" d="M20 52V28a22 22 0 0 1 44 0v24l-8-5-7 5-7-5-7 5-7-5z"/></svg>'
+/** 1×1 的 GIF。 */
+const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
-function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any; agents?: () => any; env?: Record<string, string> } = {}) {
-  const seen = { runs: [] as string[][], toasts: [] as string[], opened: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
+function world(on: On, over: { open?: () => any; run?: (argv: readonly string[]) => any; usage?: () => any; sid?: () => string; messages?: () => any; agents?: () => any; env?: Record<string, string>; files?: Files } = {}) {
+  const seen = { reads: [] as string[], runs: [] as string[][], toasts: [] as string[], opened: [] as string[], writes: [] as { path: string; data: string }[], clock: mock.clock(on, { now: 5 }) }
   mock.env(on, over.env ?? { HOME: '/home/me' })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -34,6 +46,21 @@ function world(on: On, over: { open?: () => any; run?: (argv: readonly string[])
   on('session.messages', () => over.messages?.() ?? { value: [said('user'), said('assistant')] })
   on('session.usage', () => over.usage?.() ?? { value: USAGE })
   on('agent.list', () => over.agents?.() ?? { value: [] })
+  const fileOf = (path: string) => over.files?.[slashed(path).split('/').at(-1)!]
+  on('fs.list', (_, e) => {
+    if (!over.files || !isIn(CRITTER_DIR, e.path)) return { deny: 'fs.list failed: ENOENT' }
+    return { value: Object.entries(over.files).map(([name, f]) => ({ name, kind: 'file' as const, size: f.size ?? 100, mtimeMs: f.mtimeMs ?? 1, isLink: false })) }
+  })
+  on('fs.stat', (_, e) => {
+    const file = fileOf(e.path)
+    return file ? { value: { kind: 'file' as const, size: file.size ?? 100, mtimeMs: file.mtimeMs ?? 1, isLink: false } } : { deny: 'fs.stat failed: ENOENT' }
+  })
+  on('fs.read', (_, e) => {
+    seen.reads.push(e.path)
+    const data = fileOf(e.path)?.data
+    if (data === undefined) return { deny: 'fs.read failed: EACCES' }
+    return { value: e.as === 'bytes' ? { base64: data } : data } as any
+  })
   on('fs.write', (_, e) => {
     seen.writes.push({ path: e.path, data: e.text })
     return { value: undefined } as any
@@ -335,8 +362,6 @@ test('換了 session 後不顯示上一個 session 的數字', async ($, on) => 
   await ui.unmount()
 })
 
-const slashed = (path: string) => path.replaceAll('\\', '/')
-
 test('寫入 Context 快照給網頁使用', async ($, on) => {
   const seen = world(on)
   await start($)
@@ -446,3 +471,124 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await busy.unmount()
   })
 }
+
+/** 桌面版對話框上方那張圖。 */
+async function pictureOf($: any, isWorking: boolean): Promise<{ source: string; alt: string }> {
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking }, surface: 'desktop' })
+  const { source, alt } = (await ui.find({ type: 'Svg' }))?.props as any
+  await ui.unmount()
+  return { source, alt }
+}
+/** 內建小動物的兩張圖。 */
+const BUILT_IN = [RUNNING, SLEEPING]
+const both = async ($: any) => [(await pictureOf($, true)).source, (await pictureOf($, false)).source]
+
+test('自訂圖片：資料夾不存在或是空的時，用內建小動物，不提醒', async ($, on) => {
+  const over: { files?: Files } = {}
+  const seen = world(on, over)
+  await start($)
+  expect(await both($)).toEqual(BUILT_IN)
+  over.files = { 'README.txt': { data: 'x' }, 'running.txt': { data: 'x' } }
+  await measure($)
+  expect(await both($)).toEqual(BUILT_IN)
+  expect([seen.toasts, seen.reads]).toEqual([[], []])
+})
+
+for (const name of ['running.gif', 'sleeping.gif', 'Running.GIF']) {
+  test(`自訂圖片：只放 ${name} 時，兩種狀態都用它，說明仍分得出狀態`, async ($, on) => {
+    const seen = world(on, { files: { [name]: { data: GIF } } })
+    await start($)
+    const [running, sleeping] = [await pictureOf($, true), await pictureOf($, false)]
+    expect(running.source).toContain(`data:image/gif;base64,${GIF}`)
+    expect(sleeping.source).toBe(running.source)
+    expect(running.alt).toContain('執行中')
+    expect(sleeping.alt).toContain('閒置')
+    expect(seen.toasts).toEqual([])
+  })
+}
+
+test('自訂圖片：放兩張時，依狀態各用各的', async ($, on) => {
+  world(on, { files: { 'running.svg': { data: DRAWING }, 'sleeping.gif': { data: GIF } } })
+  await start($)
+  const [running, sleeping] = await both($)
+  expect(running).toContain('@keyframes hop')
+  expect(sleeping).toContain('data:image/gif')
+})
+
+test('自訂圖片：用量更新時不重讀檔案，圖也完全相同；檔案更新或刪除後才換圖', async ($, on) => {
+  const files: Files = { 'running.gif': { data: GIF } }
+  const seen = world(on, { files })
+  await start($)
+  const before = await both($)
+  await measure($)
+  await measure($)
+  expect(await both($)).toEqual(before)
+  expect(seen.reads.length).toBe(1)
+  const other = GIF.replace('AAAAAAAP', 'AAAAAAAA')
+  files['running.gif'] = { data: other, mtimeMs: 2 }
+  await measure($)
+  expect((await both($))[0]).toContain(other)
+  delete files['running.gif']
+  await measure($)
+  expect(await both($)).toEqual(BUILT_IN)
+})
+
+for (const [why, name, file, said] of [
+  ['點陣圖太大', 'running.png', { data: 'iVBORw0KGgo', size: 100_000 }, '95 KB'],
+  ['SVG 太大', 'running.svg', { data: DRAWING.replace('<path', `<!--${'x'.repeat(131_072)}--><path`) }, '128 KB'],
+  ['讀不到', 'running.gif', {}, '讀不到'],
+  ['內容和副檔名不符', 'running.png', { data: GIF }, 'PNG'],
+  ['SVG 語法有誤', 'running.svg', { data: DRAWING.replace('</svg>', '') }, 'SVG'],
+] as const) {
+  test(`自訂圖片：${why}時改用內建小動物，說明檔案和原因，而且只提醒一次`, async ($, on) => {
+    const files: Files = { [name]: { ...file } }
+    const seen = world(on, { files })
+    await start($)
+    expect(await both($)).toEqual(BUILT_IN)
+    await measure($)
+    expect(seen.toasts.length).toBe(1)
+    expect(slashed(seen.toasts[0]!)).toContain(CRITTER_DIR + name)
+    expect(seen.toasts[0]).toContain(said)
+    // 用量照常顯示。
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ key: 'line' }))?.text).toContain('309.6k / 1m')
+    await ui.unmount()
+    files[name] = { ...file, mtimeMs: 2 }
+    await measure($)
+    expect(seen.toasts.length).toBe(2)
+  })
+}
+
+test('自訂圖片：一張壞掉時，只有那個狀態改用內建小動物', async ($, on) => {
+  world(on, { files: { 'running.png': { data: GIF }, 'sleeping.gif': { data: GIF } } })
+  await start($)
+  const [running, sleeping] = await both($)
+  expect(running).toBe(RUNNING)
+  expect(sleeping).toContain('data:image/gif')
+})
+
+test('自訂圖片：Windows 從使用者資料夾讀取，不受 Git Bash 的 HOME 影響', async ($, on) => {
+  const seen = world(on, { env: { OS: 'Windows_NT', USERPROFILE: 'C:\\home\\me', HOME: '/h/me' }, files: { 'running.gif': { data: GIF } } })
+  await start($)
+  expect(slashed(seen.reads[0]!)).toContain(`C:${CRITTER_DIR}running.gif`)
+  expect((await both($))[0]).toContain('data:image/gif')
+})
+
+test('自訂圖片：有設定 CLAUDE_CONFIG_DIR 時從那裡讀取', async ($, on) => {
+  const seen = world(on, { env: { HOME: '/h/me', CLAUDE_CONFIG_DIR: '/home/me/.claude' }, files: { 'running.gif': { data: GIF } } })
+  await start($)
+  expect(slashed(seen.reads[0]!)).toContain(`${CRITTER_DIR}running.gif`)
+})
+
+test('自訂圖片：終端機不畫、不讀檔也不提醒；之後從桌面版觀看時才讀取', async ($, on) => {
+  const seen = world(on, { files: { 'running.png': { data: GIF }, 'sleeping.gif': { data: GIF } } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await measure($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Svg' })).toBeFalsy()
+  await ui.unmount()
+  expect([seen.toasts, seen.reads]).toEqual([[], []])
+  await pictureOf($, false)
+  await seen.clock.advance(1)
+  expect((await pictureOf($, false)).source).toContain('data:image/gif')
+})
