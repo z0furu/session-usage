@@ -37,7 +37,7 @@ Claude Code 外掛，顯示目前 session 的 Context 用量，並在 Claude Cod
 
 ## 功能
 
-- **對話框上方**：Context 用量、長條、距離自動壓縮還有多少。收到 Claude 第一次回覆後出現。桌面版還有一隻小動物，Claude、子代理或背景指令執行時會拿著網子追蟲，都沒有在執行時打瞌睡（自行繪製，不是 Anthropic 的官方角色）。方案額度可能在重置前用完時，[下方會多一行提醒](#額度會不會提早用完)。Claude 閒置時還會倒數[快取多久過期](#快取倒數)。
+- **對話框上方**：Context 用量、長條、距離自動壓縮還有多少。收到 Claude 第一次回覆後出現。桌面版還有一隻小動物，Claude、子代理或背景指令執行時會拿著網子追蟲，都沒有在執行時打瞌睡（自行繪製，不是 Anthropic 的官方角色），也可以[換成自己的圖片](#換成自己的圖片)。方案額度可能在重置前用完時，[下方會多一行提醒](#額度會不會提早用完)。Claude 閒置時還會倒數[快取多久過期](#快取倒數)。
 - **用量面板**：按「詳情」，直接在 Claude Code 裡開啟。分成總覽（重讀舊對話多花的費用、官方建議、累計 ↑↓、費用、開場內容、每次對話、各模型與 effort 的費用）、累計（這台電腦所有 session）、代理、工具、對話和事件六個分頁，開著時每 3 秒更新。名詞說明見[怎麼看面板](#怎麼看面板)。
 - **本機網頁（選用）**：同樣的內容，在面板最下方按「在瀏覽器開啟」。
 - **指令列**：`node bin/session-usage.mjs <session ID> [--json]`，用來核對數字。
@@ -72,6 +72,7 @@ claude plugin install session-usage@session-usage
 | 什麼時候 | 做什麼 | 程式 |
 |---|---|---|
 | session 開始、每次回覆後、壓縮後 | 向 Claude Code 取得 Context 用量，寫入 `~/.claude/session-usage/context/`。內容是各項目的大小和名稱（MCP 工具、skill、`CLAUDE.md` 的路徑等），不含對話文字 | `hooks/register.tsx` |
+| session 開始、每次更新 Context 用量時（終端機版不會） | 檢查 `~/.claude/session-usage/critter/` 有沒有[自己的圖片](#換成自己的圖片)，有新增或更新才讀取。只讀取，不會修改或上傳 | `hooks/custom.ts`、`hooks/picture.ts` |
 | 按「詳情」或「在瀏覽器開啟」 | 尋找 Node.js（macOS 必要時執行一次 `zsh -lc 'command -v node'`），啟動本機程式 | `hooks/server.ts`、`server/launch.mjs` |
 | 面板或網頁開著時 | 讀取 `~/.claude/projects/` 裡**所有** session 的紀錄，不只目前這個：要找出 `/clear` 之前的段落和另外開的 Claude，也用來計算「累計」。看「累計」時還會讀取專案的 `.git` 檔，判斷是不是 worktree | `core/discover.mjs`、`core/history.mjs` |
 | 面板或網頁開著時，最多每 10 分鐘一次 | 執行官方的 `claude -p "/usage"` 取得建議。不呼叫模型、不花 token、不留下 session 紀錄，也不載入其他外掛。這個指令會自己向 Anthropic 查詢你的方案額度 | `server/advice.mjs` |
@@ -262,6 +263,42 @@ effort 是 Claude 思考的深度，越高想得越多。這一區把費用依�
 | 事件 | 每一個動作的紀錄：輸入、回覆、工具呼叫、壓縮等 |
 | 含 /clear 之前 | 把同一個視窗裡 `/clear` 之前的用量也算進來 |
 
+## 換成自己的圖片
+
+桌面版對話框上方的小動物，可以換成自己的圖片，不用修改程式。終端機版畫不出圖片，所以沒有這個功能。
+
+1. 建立資料夾 `~/.claude/session-usage/critter/`。有設定 `CLAUDE_CONFIG_DIR` 時，以它取代 `~/.claude`；Windows 是 `C:\Users\你的帳號\.claude\session-usage\critter\`。
+
+   ```bash
+   mkdir -p ~/.claude/session-usage/critter
+   ```
+
+2. 把圖片放進去，用檔名決定什麼時候顯示。只放一張時，兩種狀態都用那一張：
+
+   | 檔名 | 什麼時候顯示 |
+   |---|---|
+   | `running.gif` | Claude、子代理或背景指令執行時 |
+   | `sleeping.gif` | 都沒有在執行時 |
+
+3. 下次更新 Context 用量時（例如 Claude 回覆後）就會換上，不用重新啟動。之後更換檔案也一樣。
+
+副檔名可以是下面幾種。同一個狀態放了好幾種格式時，用排在前面的：
+
+| 格式 | 會不會動 | 檔案大小上限 |
+|---|---|---|
+| `.svg` | 會，動畫要寫在檔案裡（CSS） | 約 128 KB |
+| `.gif` | 會 | 約 95 KB |
+| `.webp` | 會 | 約 95 KB |
+| `.png`、`.jpg`、`.jpeg` | 靜態圖片 | 約 95 KB |
+
+- 圖片會等比例縮成 28px 高，靠右對齊，不會裁切或變形；空間不夠寬時會再縮小。建議做成 56px 高，在高解析度螢幕上才清楚。
+- 建議用透明背景，淺色和深色模式才都好看。JPG 沒有透明背景。
+- 圖片停在原位，不會像內建的小動物一樣左右跑。系統開啟「減少動態效果」時，GIF 和 WebP 仍會播放。
+- SVG 要有 `viewBox` 或固定的寬高，不能內嵌字型或另一個 SVG，也不會載入網路上的圖片或字型。
+- 檔案太大、讀不到或格式不對時，會改用內建的小動物，並顯示一則通知說明是哪個檔案和原因。
+
+要恢復內建的小動物，把圖片移出這個資料夾就好。
+
 ## 更新
 
 ```bash
@@ -284,7 +321,7 @@ claude plugin uninstall session-usage@session-usage
 claude plugin marketplace remove session-usage
 ```
 
-外掛自己的資料都在 `~/.claude/session-usage/`，移除後可以刪掉這個資料夾。
+外掛自己的資料都在 `~/.claude/session-usage/`，移除後可以刪掉這個資料夾。自己放的圖片也在裡面，要保留的話先移到別處。
 
 ## 資料位置
 
@@ -292,6 +329,7 @@ claude plugin marketplace remove session-usage
 |---|---|
 | `~/.claude/projects/` | Claude Code 的 session 紀錄，只讀取 |
 | `~/.claude/session-usage/context/` | 各 session 最近一次的 Context 用量 |
+| `~/.claude/session-usage/critter/` | 你自己放的圖片，用來取代小動物，只讀取。資料夾要自己建立 |
 | `~/.claude/session-usage/server.json` | 本機程式的連接埠與權杖，只有本人能讀取 |
 | `~/.claude/session-usage/server.log` | 本機程式的錯誤訊息，每次啟動時清空 |
 

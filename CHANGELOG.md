@@ -2,6 +2,10 @@
 
 每次發版都要更新這裡，並同時修改 `.claude-plugin/plugin.json` 和 `package.json` 的版本號。
 
+## 0.12.0（2026-12-30）
+
+- 桌面版可以把對話框上方的小動物換成自己的圖片：把 `running.gif`（執行中）和 `sleeping.gif`（閒置）放進 `~/.claude/session-usage/critter/` 就好，不用修改程式。支援 SVG、GIF、WebP、PNG 和 JPG，做法見 README 的「換成自己的圖片」
+
 ## 0.11.1（2026-12-29）
 
 - 修正對話欄很窄時，對話框上方的文字擠在一起、右邊的說明和「詳情」按鈕被切掉。現在放不下會自動換行

@@ -4,7 +4,9 @@ import type { EngineInterface, Register, SessionUsage, Timer } from 'claude-code
 import { addCommand, endedOf, finishSoon, isBusy, keepCommands, lookAtAgents } from './background'
 import { bandOf, isNear, roomOf, segmentsOf, usedOf } from './band'
 import { cacheOf, cacheText, nextChangeOf } from './cache'
+import { dataDir } from './config'
 import { HEIGHT, RUNNING, SLEEPING } from './critter'
+import { customSource, lookAtPictures } from './custom'
 import { once } from './once'
 import { drawPane, meter } from './pane'
 import { runOutText } from './quota'
@@ -47,9 +49,14 @@ async function recount($: EngineInterface) {
   await count($, sessionId, await $.session.usage().catch(() => undefined))
 }
 
+/** 終端機畫不出圖片，所以不讀自訂圖片的檔案。 */
+let isDrawingPictures = false
+
 const refreshing = once()
-function refresh($: EngineInterface): Promise<void> {
-  return refreshing(() => refreshOnce($))
+const looking = once()
+/** 兩件事分開執行：讀取圖片出錯或太慢時，不影響用量。 */
+async function refresh($: EngineInterface): Promise<void> {
+  await Promise.all([refreshing(() => refreshOnce($)), isDrawingPictures && looking(() => lookAtPictures($))])
 }
 
 async function refreshOnce($: EngineInterface) {
@@ -69,15 +76,13 @@ async function refreshOnce($: EngineInterface) {
   if (!next) return
   if (!next.isStale && next.runOuts.length > 0) recheck = $.clock.after(Math.min(...next.runOuts.map(r => r.at)) - now, () => void refresh($))
   const { runOuts: _, cache: __, ...snapshot } = next
-  // Windows 的使用者資料夾是 USERPROFILE；Git Bash 的 HOME 可能指向別處，所以不優先採用。
-  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))
-  const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
-  await $.fs.write(`${config}/session-usage/context/${sessionId}.json`, JSON.stringify(snapshot))
+  await $.fs.write(`${await dataDir($)}/context/${sessionId}.json`, JSON.stringify(snapshot))
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    isDrawingPictures = e.surface !== 'terminal'
     await refresh($)
     await lookAtAgents($)
     return result
@@ -142,12 +147,19 @@ export const register: Register = on => {
     if (e.surface === 'desktop') {
       const { Svg } = $.ui.resolve(e)
       const isRunning = e.props.isWorking || (await isBusy($, now.sessionId))
+      if (!isDrawingPictures) {
+        // 在終端機開始的 session，也可能從桌面版觀看。
+        isDrawingPictures = true
+        $.clock.after(0, () => void refresh($))
+      }
+      const custom = await customSource($, isRunning)
+      const doing = isRunning ? 'Claude 或背景工作執行中' : 'Claude 閒置'
       // `width={0}` 加上 `flexGrow`：只用剩下的空間，不會擠到兩邊的文字。圖的寬度會自動縮到外框的寬度。
       critter = (
         <Box width={0} minWidth={0} flexGrow={1} minHeight={HEIGHT / ROW_PX} overflow="hidden">
           <Svg
-            source={isRunning ? RUNNING : SLEEPING}
-            alt={isRunning ? 'Claude 或背景工作執行中，小動物拿著網子追蟲' : 'Claude 閒置，小動物在打瞌睡'}
+            source={custom ?? (isRunning ? RUNNING : SLEEPING)}
+            alt={`${doing}${custom ? '（自訂圖片）' : isRunning ? '，小動物拿著網子追蟲' : '，小動物在打瞌睡'}`}
             width={4096}
             height={HEIGHT}
           />
