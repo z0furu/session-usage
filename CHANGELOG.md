@@ -2,6 +2,10 @@
 
 每次發版都要更新這裡，並同時修改 `.claude-plugin/plugin.json` 和 `package.json` 的版本號。
 
+## 0.13.0（2026-12-31）
+
+- 自訂圖片可以再放一張 `target.gif`，當作被追的東西：Claude 執行中時，兩張圖會來回追逐，到底時一起轉身。只放 `target.gif` 時，由內建的小動物來追。沒有放的話，和原本一樣停在原位
+
 ## 0.12.0（2026-12-30）
 
 - 桌面版可以把對話框上方的小動物換成自己的圖片：把 `running.gif`（執行中）和 `sleeping.gif`（閒置）放進 `~/.claude/session-usage/critter/` 就好，不用修改程式。支援 SVG、GIF、WebP、PNG 和 JPG，做法見 README 的「換成自己的圖片」

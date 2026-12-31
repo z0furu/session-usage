@@ -28,7 +28,8 @@ export type Background = { sessionId: string; commands: string[]; isAgentRunning
 
 /** 使用者自己放的圖片。沒有 `source` 代表不能用，改畫內建小動物。 */
 export type Picture = { path: string; size: number; mtimeMs: number; source?: string }
-export type Pictures = { running?: Picture; sleeping?: Picture }
+/** `target` 是執行中被追的東西，`chase` 是合成好的追逐畫面。 */
+export type Pictures = { running?: Picture; sleeping?: Picture; target?: Picture; chase?: string }
 
 export type PaneTab = 'overview' | 'history' | 'agents' | 'tools' | 'turns' | 'events'
 

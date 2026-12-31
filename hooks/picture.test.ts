@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { MAX_SOURCE, pictureFrom, rasterLimit } from './picture'
+import { MAX_SOURCE, pictureFrom, rasterLimit, targetFrom } from './picture'
 
 const svg = (attributes: string, body = '<path d="M0 0h9"/>') => `<svg ${attributes}>${body}</svg>`
 const NS = 'xmlns="http://www.w3.org/2000/svg"'
@@ -68,4 +68,16 @@ test('常見的正常寫法都能用', () => {
     svg(root, '<image href="data:image/png;base64,AA"/>'), svg(root, '<svg><rect/></svg>'),
   ]
   expect(good.filter(text => sourceOf(text) === undefined)).toEqual([])
+})
+
+test('被追的目標包成貼齊底部的小圖；SVG 也包成圖片，樣式才不會影響主角', () => {
+  expect(targetFrom('gif', 'R0lGODlhAQAB').source).toBe('<image width="18" height="14" y="14" preserveAspectRatio="xMidYMax meet" href="data:image/gif;base64,R0lGODlhAQAB"/>')
+  const text = svg(`${NS} viewBox="0 0 9 9"`, '<style>.cls-1{fill:red}</style>')
+  const { source } = targetFrom('svg', 'PHN2Zz4=', text)
+  expect(source).toContain('href="data:image/svg+xml;base64,PHN2Zz4="')
+  expect(source!.includes('cls-1')).toBe(false)
+  expect(targetFrom('gif', 'iVBORw0KGgo').reason).toContain('GIF')
+  expect(targetFrom('svg', 'AA', '<svg>').reason).toContain('SVG')
+  // 主角會自動補上 xmlns，但包成圖片時不改內容，所以要自己寫。
+  expect(targetFrom('svg', 'AA', svg('viewBox="0 0 9 9"')).reason).toContain('xmlns')
 })
