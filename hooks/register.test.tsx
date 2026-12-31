@@ -26,14 +26,15 @@ const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stde
 
 const said = (role: 'user' | 'assistant') => ({ role, text: 'x', toolUses: [] })
 
-/** 自訂圖片資料夾裡的檔案。沒有內容代表讀取失敗。 */
-type Files = Record<string, { data?: string; size?: number; mtimeMs?: number }>
+/** 自訂圖片資料夾裡的檔案。沒有內容代表讀取失敗。`base64` 是 SVG 用位元組讀取時的內容。 */
+type Files = Record<string, { data?: string; base64?: string; size?: number; mtimeMs?: number }>
 const CRITTER_DIR = '/home/me/.claude/session-usage/critter/'
 /** 在 macOS 執行時，引擎會把 `C:\\` 當成相對路徑，前面多一段目前的資料夾；在 Windows 執行時則會多一個磁碟代號。 */
 const slashed = (path: string) => path.replaceAll('\\', '/')
 const isIn = (dir: string, path: string) => slashed(path).replace(/\/?$/, '/').endsWith(dir)
 const DRAWING = '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="56"><style>.g{animation:hop 1s step-end infinite}@keyframes hop{50%{transform:translateY(-6px)}}</style><path class="g" fill="#5078f0" d="M20 52V28a22 22 0 0 1 44 0v24l-8-5-7 5-7-5-7 5-7-5z"/></svg>'
-/** 1×1 的 GIF。 */
+/** 1×1 的 PNG 和 GIF。 */
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 
 /** 站在外掛底下、代替 Claude Code 回答的世界。 */
@@ -57,9 +58,10 @@ function world(on: On, over: { open?: () => any; run?: (argv: readonly string[])
   })
   on('fs.read', (_, e) => {
     seen.reads.push(e.path)
-    const data = fileOf(e.path)?.data
+    const file = fileOf(e.path)
+    const data = file?.data
     if (data === undefined) return { deny: 'fs.read failed: EACCES' }
-    return { value: e.as === 'bytes' ? { base64: data } : data } as any
+    return { value: e.as === 'bytes' ? { base64: file?.base64 ?? data } : data } as any
   })
   on('fs.write', (_, e) => {
     seen.writes.push({ path: e.path, data: e.text })
@@ -565,6 +567,57 @@ test('自訂圖片：一張壞掉時，只有那個狀態改用內建小動物',
   const [running, sleeping] = await both($)
   expect(running).toBe(RUNNING)
   expect(sleeping).toContain('data:image/gif')
+})
+
+test('自訂圖片：另外放 target 時，執行中兩張圖一起追逐，閒置時不顯示 target', async ($, on) => {
+  const seen = world(on, { files: { 'running.gif': { data: GIF }, 'target.png': { data: PNG } } })
+  await start($)
+  const [running, sleeping] = await both($)
+  expect(running).toContain(`data:image/gif;base64,${GIF}`)
+  expect(running).toContain(`data:image/png;base64,${PNG}`)
+  expect(running).toContain('@keyframes su-flee')
+  expect(running).toContain('preserveAspectRatio="xMidYMid meet"')
+  expect(sleeping).toContain('data:image/gif')
+  expect(sleeping.includes('data:image/png')).toBe(false)
+  const reads = seen.reads.length
+  await measure($)
+  expect(await both($)).toEqual([running, sleeping])
+  expect([seen.reads.length, seen.toasts]).toEqual([reads, []])
+})
+
+test('自訂圖片：只放 target 時，由內建小動物來追，閒置時照樣打瞌睡；拿掉後恢復原狀', async ($, on) => {
+  const files: Files = { 'target.png': { data: PNG } }
+  world(on, { files })
+  await start($)
+  const [running, sleeping] = await both($)
+  expect(running).toContain(`data:image/png;base64,${PNG}`)
+  expect(running).toContain('class="up"')
+  expect(sleeping).toBe(SLEEPING)
+  delete files['target.png']
+  await measure($)
+  expect(await both($)).toEqual(BUILT_IN)
+})
+
+test('自訂圖片：target 不能用時，主角照常顯示，而且只提醒一次', async ($, on) => {
+  const seen = world(on, { files: { 'running.gif': { data: GIF }, 'target.png': { data: GIF } } })
+  await start($)
+  await measure($)
+  const [running, sleeping] = await both($)
+  expect(running).toBe(sleeping)
+  expect(running).toContain('data:image/gif')
+  expect(seen.toasts.length).toBe(1)
+  expect(slashed(seen.toasts[0]!)).toContain(`${CRITTER_DIR}target.png`)
+})
+
+test('自訂圖片：兩張加起來太大時，只顯示主角，而且只提醒一次', async ($, on) => {
+  const big = (head: string) => ({ data: head.padEnd(80_000, 'A'), size: 60_000 })
+  const seen = world(on, { files: { 'running.gif': big('R0lGODlh'), 'target.png': big('iVBORw0KGgo') } })
+  await start($)
+  await measure($)
+  const [running, sleeping] = await both($)
+  expect(running).toBe(sleeping)
+  expect(seen.toasts.length).toBe(1)
+  expect(seen.toasts[0]).toContain('加起來太大')
 })
 
 test('自訂圖片：Windows 從使用者資料夾讀取，不受 Git Bash 的 HOME 影響', async ($, on) => {

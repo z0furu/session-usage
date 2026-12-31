@@ -1,4 +1,4 @@
-import { HEIGHT } from './critter'
+import { HEIGHT, TARGET_SIZE } from './critter'
 
 // 把使用者的圖片轉成 `Svg` 能畫的內容。純函式，不碰檔案。
 // 桌面版畫不出來時會改成顯示說明文字，而且不會通知外掛，所以要先檢查。
@@ -122,4 +122,14 @@ export function pictureFrom(kind: Kind, data: string): Made {
   if (!head.test(data)) return { reason: `內容不是 ${label} 格式` }
   const source = wrap(kind, data)
   return source.length > MAX_SOURCE ? { reason: RASTER_TOO_BIG } : { source }
+}
+
+/** 被追的目標，回傳放進追逐畫面裡的 `<image>`。一律給 base64；SVG 另外給文字，用來檢查語法。 */
+export function targetFrom(kind: Kind, base64: string, text = ''): Made {
+  const checked = pictureFrom(kind, kind === 'svg' ? text : base64)
+  if (checked.reason) return checked
+  // 主角的 SVG 是直接寫進畫面的，目標再這樣做，兩張圖的樣式會互相影響，所以包成圖片；代價是 SVG 自己的動畫不會播放。
+  if (kind === 'svg' && !/\sxmlns\s*=\s*["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(text)) return { reason: 'SVG 沒有寫 xmlns="http://www.w3.org/2000/svg"' }
+  const mime = kind === 'svg' ? 'image/svg+xml' : RASTERS[kind].mime
+  return { source: `<image width="${TARGET_SIZE.width}" height="${TARGET_SIZE.height}" y="${HEIGHT - TARGET_SIZE.height}" preserveAspectRatio="xMidYMax meet" href="data:${mime};base64,${base64}"/>` }
 }

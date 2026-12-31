@@ -93,10 +93,13 @@ for (const width of ${JSON.stringify(PANE_WIDTHS)}) test('pane ' + width, async 
   await ui.unmount()
 })
 `)
+  const fish = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 10"><path fill="#f0963c" d="M0 5l5-4h6l3 3 4-3v8l-4-3-3 3H5z"/></svg>'
   writeFileSync(join(plugin, 'hooks', 'preview-band.test.tsx'), `${fixturesOf('register.test.tsx')}${out}
 const FILES = { 'running.svg': { data: DRAWING }, 'sleeping.svg': { data: DRAWING.replace('#5078f0', '#9a86c8') } }
-for (const width of ${JSON.stringify(BAND_WIDTHS)}) for (const isWorking of [false, true]) for (const name of ['band', 'band-custom']) test(name + width + isWorking, async ($, on) => {
-  world(on, name === 'band' ? {} : { files: FILES })
+const TARGET = { 'target.svg': { data: ${JSON.stringify(fish)}, base64: '${Buffer.from(fish).toString('base64')}' } }
+const SCENES = { band: undefined, 'band-custom': FILES, 'band-chase': { ...FILES, ...TARGET }, 'band-target': TARGET }
+for (const width of ${JSON.stringify(BAND_WIDTHS)}) for (const isWorking of [false, true]) for (const [name, files] of Object.entries(SCENES)) test(name + width + isWorking, async ($, on) => {
+  world(on, { files })
   await start($)
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking, bodyColumns: Math.floor(width / ${CELL}) }, surface: 'desktop' })
   await show(ui, name + (isWorking ? '-working' : '-idle'), width)
@@ -107,7 +110,7 @@ for (const width of ${JSON.stringify(BAND_WIDTHS)}) for (const isWorking of [fal
   if (error) throw error
   const lines = `${stdout}\n${stderr}`.split('\n')
   const scenes = lines.filter(line => line.startsWith('@@')).map(line => JSON.parse(line.slice(2)))
-  const expected = PANE_WIDTHS.length * 7 + BAND_WIDTHS.length * 4
+  const expected = PANE_WIDTHS.length * 7 + BAND_WIDTHS.length * 8
   if (status !== 0 || scenes.length !== expected) throw new Error(`外掛只畫出 ${scenes.length}／${expected} 個畫面：\n${lines.filter(line => !line.startsWith('@@')).join('\n')}`)
   return scenes
 }
