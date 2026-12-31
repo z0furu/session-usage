@@ -21,9 +21,9 @@ const SHINE = '#ffffff'
 const rect = (x: number, y: number, width: number, height: number, fill: string, id = '') =>
   `<rect${id && ` class="${id}"`} x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"/>`
 
-// 放不下時整個隱藏。沒有 `viewBox`，所以百分比和 `@media` 看的都是實際寬度。
-const svg = (style: string, body: string, tooNarrow = 109) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${HEIGHT}" shape-rendering="crispEdges"><style>${style}@media (max-width:${tooNarrow}px){.all{display:none}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><g class="all">${body}</g></svg>`
+// 放不下時改用 `narrow`，預設整個隱藏。沒有 `viewBox`，所以百分比和 `@media` 看的都是實際寬度。
+const svg = (style: string, body: string, narrow = '.all{display:none}') =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${HEIGHT}" shape-rendering="crispEdges"><style>${style}@media (max-width:109px){${narrow}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><g class="all">${body}</g></svg>`
 
 const TORSO = rect(8, 11, 21, 12, BODY) + rect(3, 16, 5, 4, BODY) + rect(29, 12, 3, 3, BODY)
 const LEGS = [9, 14, 20, 25].map((x, n) => rect(x, 22, 3, 6, BODY, n % 2 ? 'b' : 'a')).join('')
@@ -87,7 +87,7 @@ type Side = { art: string; width: number }
  * 兩者每一趟都跑「整個寬度減 `span`」，速度相同。兩張圖原本都要面向左邊。
  * `prefix` 避免使用者的 SVG 裡有同名的樣式。
  */
-function chase(runner: Side, target: Side, { gap, hop, style = '', prefix = '', tooNarrow }: { gap: number; hop: [number, number]; style?: string; prefix?: string; tooNarrow?: number }): string {
+function chase(runner: Side, target: Side, { gap, hop, style = '', prefix = '', narrow }: { gap: number; hop: [number, number]; style?: string; prefix?: string; narrow?: string }): string {
   const p = prefix
   const lead = target.width + gap
   const start = runner.width + lead
@@ -106,7 +106,7 @@ function chase(runner: Side, target: Side, { gap, hop, style = '', prefix = '', 
       style,
     `<g class="${p}go"><g class="${p}turn">${runner.art}</g></g>` +
       `<g class="${p}flee"><g class="${p}hop"><g class="${p}face">${target.art}</g></g></g>`,
-    tooNarrow,
+    narrow,
   )
 }
 
@@ -133,10 +133,12 @@ export const TARGET_SIZE = { width: 18, height: 14 }
 export function chaseCustom(target: string, runner?: string): string {
   const prey: Side = { art: target, width: TARGET_SIZE.width }
   const hop: [number, number] = [12, 14]
-  if (!runner) return chase(HUNTER, prey, { gap: 4, hop, style: HUNTER_STYLE, tooNarrow: 130 })
+  if (!runner) return chase(HUNTER, prey, { gap: 4, hop, style: HUNTER_STYLE })
   // 主角原本靠右，在這裡要置中，轉身時才不會左右跳。內建圖用的 `crispEdges` 會讓線條變粗糙，所以改回來。
   const art = `<svg width="${RUNNER_WIDTH}" height="${HEIGHT}" shape-rendering="auto">${runner.replace('preserveAspectRatio="xMaxYMid meet"', 'preserveAspectRatio="xMidYMid meet"')}</svg>`
-  return chase({ art, width: RUNNER_WIDTH }, prey, { gap: 4, hop, prefix: 'su-', tooNarrow: 130 })
+  // 沒有 `target` 時，再窄也看得到主角，所以放不下時只拿掉目標，主角靠右停著。
+  const narrow = `.su-flee{display:none}.su-go{animation:none;transform:translateX(calc(100% - ${RUNNER_WIDTH}px))}.su-turn{animation:none}`
+  return chase({ art, width: RUNNER_WIDTH }, prey, { gap: 4, hop, prefix: 'su-', narrow })
 }
 
 const z = (x: number, y: number, size: number, id: string) =>

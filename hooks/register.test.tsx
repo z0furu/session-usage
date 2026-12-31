@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { RUNNING, SLEEPING } from './critter'
+import { chaseCustom, RUNNING, SLEEPING } from './critter'
 
 const SID = '11111111-1111-4111-8111-111111111111'
 const category = (id: string, tokens: number, kind = 'used') => ({ id, name: id, tokens, color: 'permission', isDeferred: false, kind })
@@ -596,6 +596,18 @@ test('自訂圖片：只放 target 時，由內建小動物來追，閒置時照
   delete files['target.png']
   await measure($)
   expect(await both($)).toEqual(BUILT_IN)
+})
+
+test('自訂圖片：空間不夠寬時，自訂的主角停在原位、只隱藏 target；和內建小動物用相同的寬度判斷', () => {
+  const narrow = (svg: string) => /@media \(max-width:(\d+)px\)\{((?:[^{}]*\{[^{}]*\})*)\}/.exec(svg)!.slice(1)
+  const [limit, hidden] = narrow(RUNNING)
+  expect(hidden).toBe('.all{display:none}')
+  expect(narrow(chaseCustom('<image/>'))).toEqual([limit, hidden])
+  const [customLimit, still] = narrow(chaseCustom('<image/>', '<svg/>'))
+  expect(customLimit).toBe(limit)
+  expect(still).toContain('.su-flee{display:none}')
+  expect(still).toContain('.su-go{animation:none;')
+  expect(still!.includes('.all')).toBe(false)
 })
 
 test('自訂圖片：target 不能用時，主角照常顯示，而且只提醒一次', async ($, on) => {
